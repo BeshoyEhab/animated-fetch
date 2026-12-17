@@ -6,6 +6,7 @@ factory takes no arguments and returns a Bitmap.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from importlib import metadata
 from typing import Callable
 
@@ -115,10 +116,12 @@ def resolve_logo(logo: str | Bitmap | None | bool) -> Bitmap | None:
     raise ValueError("logo must be a logo name, Bitmap, or 'none'")
 
 
-def _opaque_colours(bmp: Bitmap) -> list[tuple[int, int, int]]:
-    return [c for row in bmp.rows for c in row if c is not None]
+@lru_cache(maxsize=512)
+def _opaque_colours(bmp: Bitmap) -> tuple[tuple[int, int, int], ...]:
+    return tuple(c for row in bmp.rows for c in row if c is not None)
 
 
+@lru_cache(maxsize=512)
 def logo_luminance(bmp: Bitmap) -> float:
     """Average perceived brightness of a logo's opaque pixels (0..255)."""
     cols = _opaque_colours(bmp)
@@ -127,6 +130,7 @@ def logo_luminance(bmp: Bitmap) -> float:
     return sum(0.299 * r + 0.587 * g + 0.114 * b for r, g, b in cols) / len(cols)
 
 
+@lru_cache(maxsize=512)
 def logo_contrast(bmp: Bitmap, background: tuple[int, int, int]) -> float:
     """Average colour distance between a logo and a surface it is painted on."""
     cols = _opaque_colours(bmp)
@@ -140,6 +144,7 @@ def logo_contrast(bmp: Bitmap, background: tuple[int, int, int]) -> float:
 LOW_CONTRAST = 90.0
 
 
+@lru_cache(maxsize=512)
 def logo_plate(bmp: Bitmap, dark: tuple[int, int, int] = (40, 20, 28),
                light: tuple[int, int, int] = (238, 210, 158)) -> tuple[int, int, int]:
     """Pick a dark or light backing plate that contrasts with the logo itself."""

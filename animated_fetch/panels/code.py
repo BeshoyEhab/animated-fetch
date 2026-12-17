@@ -27,6 +27,7 @@ class CodePanel:
         self._source: list[str] = []
         self._error: str | None = None
         self._cache: dict[int, list[str]] = {}
+        self._frame_cache: dict[tuple[int, int], Frame] = {}
         self._load(force=True)
 
     def _stat_mtime(self) -> int | None:
@@ -42,6 +43,7 @@ class CodePanel:
             return
         self._mtime, self._exists = mtime, exists
         self._cache.clear()
+        self._frame_cache.clear()
         if not exists:
             self._source = []
             self._error = f"(code file not found: {self.path})"
@@ -100,6 +102,10 @@ class CodePanel:
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
         self._maybe_reload()
+        key = (max(0, size.columns), max(0, size.rows))
+        frame = self._frame_cache.get(key)
+        if frame is not None:
+            return frame
         lines = self._lines()
         if size.columns not in self._cache:
             highlighted = self._render_rich(lines, size.columns)
@@ -108,4 +114,6 @@ class CodePanel:
         # missing-file / read errors always stay plain and are never syntax highlighted
         if self._error is not None:
             visible = [self._error]
-        return text_frame(visible, size.columns, size.rows, self.valign)
+        frame = text_frame(visible, size.columns, size.rows, self.valign)
+        self._frame_cache[key] = frame
+        return frame

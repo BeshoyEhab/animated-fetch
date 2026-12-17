@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import OrderedDict
 from functools import lru_cache
 
 from ..frame import Frame, Size, blank_frame
@@ -210,35 +211,22 @@ def shade(ramp, lvl):
     return ramp[min(len(ramp) - 1, int(lvl * len(ramp)))]
 
 
-def build(t, P, parts, logo_mode="default", logo_bmp=None):
-    """One animation frame as a pixel canvas (RGB tuples, 256-color numbers or None)."""
+MAX_LAYERS = 64
+
+
+def _layer_key(P, logo_mode, logo_bmp, pos):
+    return (id(P), logo_mode, id(logo_bmp), pos)
+
+
+def _static_layer(P, logo_mode, logo_bmp, pos):
+    """The mug body/logo/saucer layer, independent of the steam particles."""
     W, H, RIM, BODY0, BODY1 = P["W"], P["H"], P["RIM"], P["BODY0"], P["BODY1"]
-    BX0, BX1, SH = P["BX0"], P["BX1"], P["STEAM_H"]
+    BX0, BX1 = P["BX0"], P["BX1"]
     c = [[None] * W for _ in range(H)]
+
     def put(x, y, col):
         if 0 <= x < W and 0 <= y < H:
             c[y][x] = col
-    pos = shine_pos(t, P)
-
-    dens = {}
-    for p in parts:
-        w = P["wt"] * p["temp"]
-        for X, hh in p["trail"] + [(p["x"], p["h"])]:
-            Y = RIM - 1 - hh
-            ix, iy = math.floor(X), math.floor(Y)
-            fx, fy = X - ix, Y - iy
-            for dx, dy, k in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)),
-                              (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
-                dens[(ix + dx, iy + dy)] = dens.get((ix + dx, iy + dy), 0.0) + w * k
-    soft = {}
-    for (x, y), v in dens.items():
-        for dy, k in ((-1, 0.25), (0, 0.5), (1, 0.25)):
-            soft[(x, y + dy)] = soft.get((x, y + dy), 0.0) + v * k
-    for (x, y), v in soft.items():
-        h = RIM - 1 - y
-        v *= 0.35 + 0.65 * math.sin(math.pi * min(max(h + 1.5, 0), SH + 3) / (SH + 3))
-        if v > 0.28:
-            put(x, y, 237 if v < 0.5 else 242 if v < 0.8 else 248 if v < 1.15 else 253)
 
     for x in range(BX0, BX1 + 1):
         put(x, RIM, (200, 200, 200))
@@ -312,6 +300,49 @@ def build(t, P, parts, logo_mode="default", logo_bmp=None):
     return c
 
 
+def build(t, P, parts, logo_mode="default", logo_bmp=None, layer_cache=None):
+    """One animation frame as a pixel canvas (RGB tuples, 256-color numbers or None)."""
+    W, H, RIM = P["W"], P["H"], P["RIM"]
+    SH = P["STEAM_H"]
+    pos = shine_pos(t, P)
+    key = _layer_key(P, logo_mode, logo_bmp, pos)
+    if layer_cache is not None and key in layer_cache:
+        base = layer_cache[key]
+        if hasattr(layer_cache, "move_to_end"):
+            layer_cache.move_to_end(key)
+    else:
+        base = _static_layer(P, logo_mode, logo_bmp, pos)
+        if layer_cache is not None:
+            layer_cache[key] = base
+            if hasattr(layer_cache, "popitem"):
+                while len(layer_cache) > MAX_LAYERS:
+                    layer_cache.popitem(last=False)
+    c = [row[:] for row in base]
+
+    dens = {}
+    for p in parts:
+        w = P["wt"] * p["temp"]
+        for X, hh in p["trail"] + [(p["x"], p["h"])]:
+            Y = RIM - 1 - hh
+            ix, iy = math.floor(X), math.floor(Y)
+            fx, fy = X - ix, Y - iy
+            for dx, dy, k in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)),
+                              (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+                dens[(ix + dx, iy + dy)] = dens.get((ix + dx, iy + dy), 0.0) + w * k
+    soft = {}
+    for (x, y), v in dens.items():
+        for dy, k in ((-1, 0.25), (0, 0.5), (1, 0.25)):
+            soft[(x, y + dy)] = soft.get((x, y + dy), 0.0) + v * k
+    for (x, y), v in soft.items():
+        if not (0 <= x < W and 0 <= y < H) or c[y][x] is not None:
+            continue
+        h = RIM - 1 - y
+        v *= 0.35 + 0.65 * math.sin(math.pi * min(max(h + 1.5, 0), SH + 3) / (SH + 3))
+        if v > 0.28:
+            c[y][x] = 237 if v < 0.5 else 242 if v < 0.8 else 248 if v < 1.15 else 253
+    return c
+
+
 def render_canvas(c, s, P):
     """Canvas -> list of text lines, scaled s times, using half-block characters."""
     c = [[nearest(v) if isinstance(v, tuple) else v for v in row] for row in c]
@@ -362,6 +393,8 @@ class MugPanel:
         self.heat = 0.6
         self.internal_tick = 0
         self._started = False
+        self._layer_cache: OrderedDict = OrderedDict()
+        self._layer_misses = 0
 
     def _choose(self, available: Size):
         names = (self.requested_profile,) if self.requested_profile != "auto" else ("big", "small")
@@ -387,6 +420,7 @@ class MugPanel:
         self._started = False
         self.profile_name = None
         self.scale = 0
+        self._layer_cache.clear()
 
     def _steam_step(self, t: int, P: dict) -> None:
         self.heat = min(1.0, max(0.4, self.heat + random.uniform(-0.07, 0.07)))
@@ -438,8 +472,13 @@ class MugPanel:
             self._pre_roll(P)
             self.internal_tick = max(0, int(ctx.elapsed * BASE_FPS))
         self._advance_to(ctx.elapsed, P)
+        pos = shine_pos(self.internal_tick, P)
+        key = _layer_key(P, self.logo_mode, self.logo_bmp, pos)
+        if key not in self._layer_cache:
+            self._layer_misses += 1
         lines = render_canvas(build(self.internal_tick, P, self.parts,
-                                    logo_mode=self.logo_mode, logo_bmp=self.logo_bmp), scale, P)
+                                    logo_mode=self.logo_mode, logo_bmp=self.logo_bmp,
+                                    layer_cache=self._layer_cache), scale, P)
         line_width = P["W"] * scale
         line_height = P["H"] * scale // 2
         left = max(0, (size.columns - line_width) // 2)

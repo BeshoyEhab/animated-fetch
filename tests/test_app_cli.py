@@ -6,7 +6,7 @@ import pytest
 
 from animated_fetch.app import App
 from animated_fetch.cli import art_spec, coerce, main
-from animated_fetch.config import from_dict
+from animated_fetch.config import from_dict, load_file
 from animated_fetch.frame import Size, visible_width
 from animated_fetch.panels.base import RenderContext
 from animated_fetch.panels.factory import build_panel
@@ -164,3 +164,44 @@ def test_layout_with_missing_panel_is_rejected(capsys, tmp_path):
     assert main(["--config", str(path), "--once", "--info", "echo hi"]) == 2
     err = capsys.readouterr().err
     assert "missing" in err
+
+
+def test_python_m_animated_fetch_entrypoint():
+    out = subprocess.run(
+        [sys.executable, "-m", "animated_fetch", "--once", "--info", "echo hi"],
+        capture_output=True, text=True,
+        env={"COLUMNS": "100", "LINES": "30", "PATH": "/usr/bin:/bin", "PYTHONPATH": "."},
+        timeout=20,
+    )
+    assert out.returncode == 0 and "hi" in out.stdout, out.stderr
+
+
+@pytest.mark.parametrize("bad", [
+    {"fps": "fast"}, {"fps": 0}, {"fps": True}, {"gap": -1}, {"color": "rainbow"},
+    {"debug": "yes"}, {"info": {"providers": "builtin"}}, {"info": {"providers": [1]}},
+    {"info": {"providers": [""]}}, {"info": {"bogus": 1}}, {"nope": 1},
+    {"panels": {"art": "mug"}}, {"panels": {"art": []}}, {"layout": "columns"},
+])
+def test_config_rejects_invalid_types_and_unknown_keys(bad):
+    with pytest.raises(ValueError):
+        from_dict(bad)
+
+
+def test_cli_invalid_config_value_reports_friendly_error(capsys, tmp_path):
+    path = tmp_path / "bad.toml"
+    path.write_text("fps = 'fast'\n")
+    assert main(["--config", str(path), "--once", "--info", "echo hi"]) == 2
+    err = capsys.readouterr().err
+    assert "fps" in err and "Traceback" not in err
+
+
+def test_config_search_order_uses_xdg_then_local_neural_toml(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert load_file(None) == {}
+    xdg = tmp_path / "xdg" / "animated-fetch"
+    xdg.mkdir(parents=True)
+    (xdg / "config.toml").write_text("fps = 7\n")
+    assert load_file(None)["fps"] == 7
+    (tmp_path / "neural.toml").write_text("fps = 4\n")
+    assert load_file(None)["fps"] == 4

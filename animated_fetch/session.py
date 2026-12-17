@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import select
+import signal
 import sys
 from typing import TextIO
 
@@ -40,6 +41,7 @@ class TerminalSession:
         self.fd = self.input.fileno() if self.interactive else None
         self._old_term = None
         self._active = False
+        self._old_handlers: dict[int, object] = {}
 
     def __enter__(self) -> "TerminalSession":
         if self.interactive and self.fd is not None:
@@ -51,9 +53,29 @@ class TerminalSession:
             self._active = True
             self.output.write(HIDE_CURSOR)
             self.output.flush()
+            self._install_signal_handlers()
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> None:
+    def _install_signal_handlers(self) -> None:
+        """Restore the terminal when killed with SIGTERM/SIGHUP (e.g. closed shell)."""
+        def handle(signum, frame):
+            self._restore_terminal()
+            raise SystemExit(128 + signum)
+
+        for name in ("SIGTERM", "SIGHUP"):
+            signum = getattr(signal, name, None)
+            if signum is None:
+                continue
+            try:
+                self._old_handlers[signum] = signal.getsignal(signum)
+                signal.signal(signum, handle)
+            except (ValueError, OSError):  # not on the main thread
+                pass
+
+    def _restore_terminal(self) -> None:
+        if not self._active:
+            return
+        self._active = False
         if self.interactive:
             if self._old_term is not None:
                 import termios
@@ -61,7 +83,15 @@ class TerminalSession:
                 termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_term)
             self.output.write(SHOW_CURSOR)
             self.output.flush()
-        self._active = False
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self._restore_terminal()
+        for signum, old in self._old_handlers.items():
+            try:
+                signal.signal(signum, old)
+            except (ValueError, OSError):
+                pass
+        self._old_handlers.clear()
 
     def reserve(self, height: int) -> None:
         if not self.interactive:

@@ -1,0 +1,12 @@
+# Show an image, GIF or video next to system info.
+# Replace the path with your own file (Pillow for images/GIFs, ffmpeg for video).
+fps = 10
+gap = 3
+
+[panels.art]
+type = "media"
+path = "~/Pictures/example.gif"
+logo = "python"
+
+[panels.info]
+type = "info"

@@ -1,0 +1,12 @@
+# Stream the live output of a command as the "art" panel.
+fps = 10
+gap = 3
+
+[panels.art]
+type = "command"
+argv = ["cmatrix", "-b"]
+interval = 2.0
+timeout = 5.0
+
+[panels.info]
+type = "info"

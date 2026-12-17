@@ -14,6 +14,8 @@ from .canvas import Bitmap
 LogoFactory = Callable[[], Bitmap]
 _LOGOS: dict[str, LogoFactory] = {}
 _CACHE: dict[str, Bitmap] = {}
+_PLUGIN_NAMES: set[str] = set()
+PLUGIN_ERRORS: list[str] = []
 _loaded = False
 BLUE, BLUE_LIGHT, YELLOW, WHITE = (96, 136, 176), (140, 178, 220), (255, 214, 92), (255, 255, 255)
 
@@ -65,9 +67,24 @@ def load_plugins() -> None:
     _loaded = True
     for ep in metadata.entry_points(group="animated_fetch.logos"):
         try:
-            _LOGOS.setdefault(ep.name, ep.load())
-        except Exception:
-            pass
+            factory = ep.load()
+        except Exception as exc:  # a broken logo plugin must not break the prompt
+            PLUGIN_ERRORS.append(f"logo plugin {ep.name}: {exc}")
+            continue
+        if ep.name not in _LOGOS:
+            _LOGOS[ep.name] = factory
+            _PLUGIN_NAMES.add(ep.name)
+
+
+def reset_plugins() -> None:
+    """Forget entry-point plugins and errors so discovery can be retried (used by tests)."""
+    global _loaded
+    for name in _PLUGIN_NAMES:
+        _LOGOS.pop(name, None)
+        _CACHE.pop(name, None)
+    _PLUGIN_NAMES.clear()
+    PLUGIN_ERRORS.clear()
+    _loaded = False
 
 
 def available_logos() -> list[str]:

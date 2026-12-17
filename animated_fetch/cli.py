@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import shlex
+import shutil
 import sys
 
 from . import __version__
 from .app import App
-from .config import AppConfig, from_dict, load_file
+from .config import AppConfig, find_config, from_dict, load_file
 from .panels.factory import build_panel
 from .panels.scene import EggRule
 from .providers.base import ProviderChain
@@ -41,7 +43,7 @@ def art_spec(spec: str, opts: dict) -> dict:
         return {"type": "mug-classic", **opts}
     if os.path.exists(os.path.expanduser(spec)) or spec.lower().endswith(MEDIA_EXT):
         return {"type": "media", "path": os.path.expanduser(spec), **opts}
-    raise SystemExit(f"--art {spec!r}: not a scene name, media file or cmd:...  (try --list)")
+    raise ValueError(f"--art {spec!r}: not a scene name, media file or cmd:...  (try --list)")
 
 
 def build_chain(cfg: AppConfig, info_cmd: str | None) -> ProviderChain:
@@ -64,15 +66,40 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--fps", type=int)
     ap.add_argument("--gap", type=int)
     ap.add_argument("--color", choices=["auto", "truecolor", "256"])
+    ap.add_argument("--no-color", action="store_true", help="strip all colors from the output")
     ap.add_argument("--max-scale", type=float, metavar="X", help="cap the art zoom (0 = unlimited)")
     ap.add_argument("--no-eggs", action="store_true", help="never swap in easter-egg scenes on huge terminals")
     ap.add_argument("--egg", metavar="SCENE", help="force this scene as the easter egg (for testing)")
     ap.add_argument("--once", action="store_true", help="draw one frame and exit")
     ap.add_argument("--new-scene", metavar="NAME", help="create a starter scene you can edit (in ~/.config/animated-fetch/scenes)")
     ap.add_argument("--list", action="store_true", help="list available scenes and logos")
+    ap.add_argument("--doctor", action="store_true", help="report available providers, media backends and config")
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--version", action="version", version=f"animated-fetch {__version__}")
     return ap.parse_args(argv)
+
+
+def doctor(args: argparse.Namespace) -> int:
+    """Print a short diagnostic report without starting the animation."""
+    try:
+        path = find_config(args.config)
+        if path is not None:
+            load_file(path)  # validate the config that would be loaded
+    except (ValueError, FileNotFoundError, OSError) as exc:
+        print(f"animated-fetch: {exc}", file=sys.stderr)
+        return 2
+    print(f"animated-fetch {__version__}")
+    print(f"config: {path if path else '(none - using defaults)'}")
+    for tool in ("fastfetch", "neofetch", "ffmpeg", "ffprobe"):
+        found = shutil.which(tool)
+        print(f"{tool}: {found if found else 'not found'}")
+    for module, extra in (("PIL", "media"), ("rich", "code")):
+        present = importlib.util.find_spec(module) is not None
+        print(f"{module}: {'available' if present else f'missing (pip install animated-fetch[{extra}])'}")
+    from .logos import available_logos
+    from .scene import available_scenes
+    print(f"scenes: {len(available_scenes())}   logos: {len(available_logos())}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -87,13 +114,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"created {path}\ntry it:  animated-fetch --art {args.new_scene}")
         return 0
     if args.list:
-        from .logos import available_logos
-        from .scene import PLUGIN_ERRORS, available_scenes
+        from .logos import PLUGIN_ERRORS as LOGO_ERRORS, available_logos
+        from .scene import PLUGIN_ERRORS as SCENE_ERRORS, available_scenes
         print("scenes:", ", ".join(available_scenes()))
         print("logos: ", ", ".join(available_logos()))
-        for err in PLUGIN_ERRORS:
+        for err in [*SCENE_ERRORS, *LOGO_ERRORS]:
             print("warning:", err, file=sys.stderr)
         return 0
+
+    if args.doctor:
+        return doctor(args)
 
     opts = {}
     for item in args.opt:
@@ -126,7 +156,9 @@ def main(argv: list[str] | None = None) -> int:
                 cfg.panels["art"]["force_egg"] = args.egg
         chain = build_chain(cfg, args.info)
         panels = {name: build_panel(spec, chain, cfg.color) for name, spec in cfg.panels.items()}
-        app = App(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors)
+        no_color = bool(args.no_color or os.environ.get("NO_COLOR"))
+        app = App(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors,
+                  no_color=no_color)
     except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
         print(f"animated-fetch: {exc}", file=sys.stderr)
         return 2

@@ -13,6 +13,7 @@ The Python mug is just the built-in example scene.
 ```bash
 pip install -e .              # core, no dependencies
 pip install -e '.[media]'     # + Pillow for images/GIFs (video also needs the ffmpeg binary)
+pip install -e '.[code]'      # + rich for syntax-highlighted source-code panels
 animated-fetch                # or: python neural.py   (old entry point still works)
 ```
 
@@ -31,6 +32,9 @@ animated-fetch --art 'cmd:cmatrix -b'                   # a command's live outpu
 animated-fetch --info 'echo hello'                      # custom info text
 animated-fetch --egg water-tank --max-scale 0           # force the easter egg / unlimited zoom
 animated-fetch --once                                   # draw one frame and exit
+animated-fetch --doctor                                 # check config, providers and backends
+animated-fetch --no-color                               # strip ANSI colors (or set NO_COLOR=1)
+python -m animated_fetch --once                         # module entry point
 ```
 
 Install **animated-fetch-gallery** to get more scenes (language-logo mugs, OS logos, Asteroids, Pac-Man).
@@ -96,7 +100,7 @@ bouncer = "mypkg.scenes:Bouncer"
 mylogo = "mypkg.logos:make_logo"      # returns a canvas.Bitmap
 ```
 
-A plugin that crashes on import is skipped with a warning in `--list`; it never breaks your prompt.
+A scene or logo plugin that crashes on import is skipped with a warning in `--list`; it never breaks your prompt.
 
 ## Config (`~/.config/animated-fetch/config.toml`)
 
@@ -109,12 +113,22 @@ providers = ["fastfetch", "neofetch", "builtin"]    # first one that works wins
 fastfetch_config = "~/.config/fastfetch/neo.jsonc"
 
 [panels.art]
-type = "scene"          # scene | media | command | mug-classic
+type = "scene"          # scene | media | command | code | mug-classic
 scene = "mug"
 view = "side"
 logo = "python"
+
+# A source-code panel (optional: `pip install -e '.[code]'` adds rich highlighting)
+[panels.code]
+type = "code"
+path = "~/src/app.py"
+language = "python"
+start_line = 1
+end_line = 40
+refresh = 1.0           # reload when the file's mtime changes
 ```
 
+Ready-to-edit configs live in `examples/` (`image.toml`, `command.toml`, `dashboard.toml`).
 Dashboards: add more panels and a `[layout]` tree (`rows` / `columns` / `panel`, see `layout.py`).
 
 ## Layout of the code
@@ -123,11 +137,13 @@ Dashboards: add more panels and a `[layout]` tree (`rows` / `columns` / `panel`,
 canvas.py   resolution-independent pixels + half-block renderer
 scene.py    Scene base class, registry, entry-point loading
 steam.py    steam physics        logos.py   logo registry
-scenes/     mug, water-tank      panels/    scene, media, command, info, mug-classic
+scenes/     mug, water-tank      panels/    scene, media, command, code, info, mug-classic
 providers/  fastfetch, neofetch, builtin, command     app.py  frame loop     cli.py  CLI
 ```
 
 `pytest` runs everything (needs Pillow; one test uses ffmpeg if present).
+`animated-fetch --doctor` shows which providers, config file and optional backends are active;
+`--no-color` (or `NO_COLOR=1`) strips ANSI output, and SIGTERM/SIGHUP restore the terminal.
 
 ## Make your own animation
 

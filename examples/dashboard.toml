@@ -1,0 +1,32 @@
+# Three-panel dashboard: mug + source-code viewer on the left, system info on the right.
+fps = 10
+gap = 3
+
+[panels.art]
+type = "scene"
+scene = "mug"
+view = "side"
+logo = "python"
+
+[panels.code]
+type = "code"
+path = "pyproject.toml"
+language = "toml"
+start_line = 1
+end_line = 20
+refresh = 1.0
+valign = "top"
+
+[panels.info]
+type = "info"
+
+[layout]
+type = "columns"
+ratios = [1.2, 1.0]
+children = [
+  { type = "rows", ratios = [1.0, 0.8], children = [
+    { panel = "art" },
+    { panel = "code" },
+  ] },
+  { panel = "info" },
+]

@@ -63,7 +63,7 @@ def test_art_spec_resolution(tmp_path):
     gif = tmp_path / "a.gif"
     gif.write_bytes(b"x")
     assert art_spec(str(gif), {})["type"] == "media"
-    with pytest.raises(SystemExit):
+    with pytest.raises(ValueError):
         art_spec("definitely-not-a-thing", {})
     assert coerce("3") == 3 and coerce("1.5") == 1.5 and coerce("true") is True and coerce("rust") == "rust"
 
@@ -205,3 +205,97 @@ def test_config_search_order_uses_xdg_then_local_neural_toml(tmp_path, monkeypat
     assert load_file(None)["fps"] == 7
     (tmp_path / "neural.toml").write_text("fps = 4\n")
     assert load_file(None)["fps"] == 4
+
+
+def test_cli_unknown_art_reports_friendly_exit_2(capsys):
+    assert main(["--art", "definitely-not-a-thing", "--once", "--info", "echo hi"]) == 2
+    err = capsys.readouterr().err
+    assert "animated-fetch:" in err and "Traceback" not in err
+
+
+def test_cli_unknown_panel_option_reports_friendly_exit_2(capsys, tmp_path):
+    gif = tmp_path / "a.gif"
+    gif.write_bytes(b"not really a gif")
+    assert main(["--art", str(gif), "-o", "bogus=1", "--once", "--info", "echo hi"]) == 2
+    err = capsys.readouterr().err
+    assert "animated-fetch:" in err and "bogus" in err and "Traceback" not in err
+
+
+def test_no_color_app_compose_and_cli_wiring(monkeypatch):
+    app, panels = make_app()
+    for p in panels.values():
+        p.start()
+    plain_app = App(panels, no_color=True)
+    plan = plain_app.plan(Size(100, 30))
+    color_lines = app.compose(plan, RenderContext(3, 0.3, 10), 100)
+    plain_lines = plain_app.compose(plan, RenderContext(3, 0.3, 10), 100)
+    assert any("\x1b[" in l for l in color_lines)
+    assert all("\x1b[" not in l for l in plain_lines)
+
+    seen = []
+
+    class FakeApp:
+        def __init__(self, *args, **kwargs):
+            seen.append(kwargs)
+
+        def run(self):
+            return 0
+
+    monkeypatch.setattr("animated_fetch.cli.App", FakeApp)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    assert main(["--once", "--info", "echo hi", "--no-color"]) == 0
+    assert seen[-1].get("no_color") is True
+    assert main(["--once", "--info", "echo hi"]) == 0
+    assert seen[-1].get("no_color") is False
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert main(["--once", "--info", "echo hi"]) == 0
+    assert seen[-1].get("no_color") is True
+
+
+def test_compose_does_not_mutate_panel_frames():
+    from animated_fetch.frame import Frame
+
+    shared = ["line one", "", "line three"]
+    frame = Frame(20, 5, shared)
+
+    class SharedInfo:
+        def preferred_size(self, available):
+            return Size(20, 5)
+
+        def start(self): pass
+        def stop(self): pass
+
+        def render(self, size, ctx):
+            return frame
+
+    chain = ProviderChain([CommandProvider("echo", ["echo", "hello"])])
+    art = build_panel({"type": "scene", "scene": "mug", "eggs": False}, chain, "truecolor")
+    app = App({"art": art, "info": SharedInfo()})
+    plan = app.plan(Size(100, 30))
+    app.compose(plan, RenderContext(3, 0.3, 10), 100)
+    assert shared == ["line one", "", "line three"]
+
+
+def test_cli_doctor_reports_backends_and_config(capsys, tmp_path):
+    cfg = tmp_path / "custom.toml"
+    cfg.write_text("fps = 5\n")
+    assert main(["--doctor", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert "fastfetch" in out and "ffmpeg" in out
+    assert str(cfg) in out
+    assert main(["--doctor"]) == 0
+    assert "config" in capsys.readouterr().out
+
+
+def test_cli_code_panel_renders(tmp_path):
+    src = tmp_path / "hello.py"
+    src.write_text("def greet():\n    return 'hello-code'\n\nprint(greet())\n")
+    cfg = tmp_path / "code.toml"
+    cfg.write_text(
+        "[panels.art]\ntype = 'code'\n"
+        f"path = {str(src)!r}\nlanguage = 'python'\nvalign = 'top'\n"
+        "[panels.info]\ntype = 'info'\n"
+    )
+    import os
+    os.environ["COLUMNS"], os.environ["LINES"] = "100", "30"
+    assert main(["--config", str(cfg), "--once", "--info", "echo hi"]) == 0

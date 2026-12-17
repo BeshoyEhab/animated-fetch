@@ -79,12 +79,16 @@ def _load_user_scenes() -> None:
     for path in sorted(folder.glob("*.py")):
         if path.name.startswith("_"):
             continue
+        before = set(_SCENES)
         try:
             spec = importlib.util.spec_from_file_location(f"animated_fetch_user_{path.stem}", path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         except Exception as exc:  # a typo in your scene must not break the prompt
             PLUGIN_ERRORS.append(f"{path.name}: {type(exc).__name__}: {exc}")
+            continue
+        for name in set(_SCENES) - before:
+            _PLUGIN_SCENES.add(name)
 
 
 class Scene:
@@ -107,6 +111,7 @@ class Scene:
 
 SceneFactory = Callable[..., Scene]
 _SCENES: dict[str, SceneFactory] = {}
+_PLUGIN_SCENES: set[str] = set()
 PLUGIN_ERRORS: list[str] = []
 _loaded = False
 
@@ -125,12 +130,31 @@ def load_plugins() -> None:
         return
     _loaded = True
     from . import scenes  # noqa: F401  (registers the built-in scenes)
+    from .scenes.mug import MugScene
+    from .scenes.tank import WaterTankScene
+    # modules stay cached if a test replaces the registry; keep built-ins present
+    _SCENES.setdefault("mug", MugScene)
+    _SCENES.setdefault("water-tank", WaterTankScene)
     for ep in metadata.entry_points(group="animated_fetch.scenes"):
         try:
-            _SCENES.setdefault(ep.name, ep.load())
+            factory = ep.load()
         except Exception as exc:  # a broken plugin must not break the prompt
             PLUGIN_ERRORS.append(f"scene plugin {ep.name}: {exc}")
+            continue
+        if ep.name not in _SCENES:
+            _SCENES[ep.name] = factory
+            _PLUGIN_SCENES.add(ep.name)
     _load_user_scenes()
+
+
+def reset_plugins() -> None:
+    """Forget entry-point/user scenes and errors so discovery can be retried (used by tests)."""
+    global _loaded
+    for name in _PLUGIN_SCENES:
+        _SCENES.pop(name, None)
+    _PLUGIN_SCENES.clear()
+    PLUGIN_ERRORS.clear()
+    _loaded = False
 
 
 def available_scenes() -> list[str]:

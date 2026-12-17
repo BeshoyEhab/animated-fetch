@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 from animated_fetch.session import TerminalSession, _frame_buffer
 
 
@@ -27,3 +29,32 @@ def test_non_interactive_clear_and_reserve_write_nothing():
     session.reserve(3)
     session.clear(3)
     assert output.getvalue() == ""
+
+
+def test_session_restores_terminal_on_sigterm():
+    import os
+    import pty
+    import signal
+    import termios
+
+    master, slave = pty.openpty()
+    try:
+        old = termios.tcgetattr(slave)
+        inp = os.fdopen(os.dup(slave), "r", buffering=1)
+        out = os.fdopen(os.dup(slave), "w", buffering=1)
+        try:
+            session = TerminalSession(inp, out)
+            with pytest.raises(SystemExit):
+                with session:
+                    assert termios.tcgetattr(slave) != old
+                    handler = signal.getsignal(signal.SIGTERM)
+                    assert callable(handler)
+                    handler(signal.SIGTERM, None)
+            assert termios.tcgetattr(slave) == old
+            assert signal.getsignal(signal.SIGTERM) is not handler
+        finally:
+            inp.close()
+            out.close()
+    finally:
+        os.close(master)
+        os.close(slave)

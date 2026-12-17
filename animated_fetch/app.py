@@ -7,7 +7,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from .frame import Frame, Size, pad_text
+from .frame import Frame, Size, pad_text, strip_ansi
 from .layout import LayoutNode, Leaf, Rect, Split, allocate_layout, parse_layout, preferred_layout_size
 from .panels.base import Panel, RenderContext
 from .session import TerminalSession
@@ -23,8 +23,10 @@ class Plan:
 
 class App:
     def __init__(self, panels: dict[str, Panel], layout: dict | None = None, gap: int = 3, fps: int = 10,
-                 once: bool = False, debug: bool = False, errors: list[str] | None = None) -> None:
+                 once: bool = False, debug: bool = False, errors: list[str] | None = None,
+                 no_color: bool = False) -> None:
         self.panels, self.gap, self.fps, self.once, self.debug = panels, gap, max(1, fps), once, debug
+        self.no_color = no_color
         self.errors = errors if errors is not None else []
         self.tree: LayoutNode | None = parse_layout(layout) if layout else None
         if self.tree is None and not {"art", "info"} <= set(panels):
@@ -61,7 +63,7 @@ class App:
                 continue
             frames[name] = self.panels[name].render(Size(rect.columns, rect.rows), ctx)
         if self.tree is None and "art" in frames and "info" in frames:
-            self._align_info(plan, frames)
+            frames["info"] = self._align_info(plan, frames)
         for name, frame in frames.items():
             rect = plan.rects[name]
             for k, line in enumerate(frame.lines[: rect.rows]):
@@ -74,23 +76,26 @@ class App:
                 out.append(" " * max(0, rx - x) + text)
                 x = max(x, rx) + (frames_width(text))
             lines.append("".join(out))
+        if self.no_color:
+            return [strip_ansi(line) for line in lines]
         return lines
 
-    def _align_info(self, plan: Plan, frames: dict[str, Frame]) -> None:
-        """Center the info text on the art's visual middle (the mug body), like the original."""
-        art, rect = self.panels["art"], plan.rects["info"]
+    def _align_info(self, plan: Plan, frames: dict[str, Frame]) -> Frame:
+        """Return the info frame centered on the art's visual middle (the mug body)."""
+        art = self.panels["art"]
         focus = getattr(art, "focus_row", None)
         info = frames["info"]
         nonblank = [i for i, l in enumerate(info.lines) if l.strip()]
         if not focus or not nonblank:
-            return
+            return info
         # keep the whole span from the first to the last text line: providers like
         # fastfetch use blank separator lines, so counting only nonblank lines and
         # slicing by that count silently dropped the bottom rows
-        body = info.lines[nonblank[0]:nonblank[-1] + 1]
+        body = list(info.lines[nonblank[0]:nonblank[-1] + 1])
         top = max(0, min(info.height - len(body), focus - len(body) // 2))
         blank = " " * info.width
-        info.lines[:] = [blank] * top + body + [blank] * (info.height - top - len(body))
+        lines = [blank] * top + body + [blank] * (info.height - top - len(body))
+        return Frame(info.width, info.height, lines)
 
     # ---- main loop ----
     def run(self) -> int:

@@ -168,3 +168,38 @@ def test_command_panel_renders_cursor_addressed_screen():
         assert "world" in rows[1]
     finally:
         panel.stop()
+
+
+def test_ansi_screen_full_width_line_does_not_double_wrap():
+    from animated_fetch.panels.command import _Screen
+
+    screen = _Screen(3, 5)
+    screen.feed("\x1b[2J\x1b[1;1Habcde\nnext")
+    lines = ["".join(char for char, _ in row).rstrip() for row in screen.grid]
+    assert lines[:2] == ["abcde", "next"]
+
+
+def test_command_panel_gives_cmatrix_one_extra_column_to_fill_panel(tmp_path):
+    from animated_fetch.frame import Size, strip_ansi
+    from animated_fetch.panels.base import RenderContext
+    from animated_fetch.panels.command import CommandPanel
+
+    script = tmp_path / "cmatrix"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys, time\n"
+        "cols, rows = int(os.environ['COLUMNS']), int(os.environ['LINES'])\n"
+        "line = ''.join(str(i % 10) for i in range(cols - 1))\n"
+        "sys.stdout.write('\\x1b[2J\\x1b[1;1H' + '\\n'.join([line] * rows))\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(5)\n"
+    )
+    script.chmod(0o755)
+    panel = CommandPanel([str(script), "-b"], interval=0.1, timeout=0)
+    try:
+        panel.start()
+        frame = panel.render(Size(10, 2), RenderContext(0, 0, 10))
+        rows = [strip_ansi(line).rstrip() for line in frame.lines]
+        assert rows == ["0123456789", "0123456789"]
+    finally:
+        panel.stop()

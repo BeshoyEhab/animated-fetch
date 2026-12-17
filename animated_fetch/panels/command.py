@@ -101,11 +101,14 @@ class _Screen:
         if final in ("h", "l") and params.lstrip("?") == "1049":
             self.fullscreen = True
         if final in ("H", "f"):
-            self.row, self.col = first - 1, second - 1
+            self.row = max(0, min(self.rows - 1, first - 1))
+            self.col = max(0, min(self.cols - 1, second - 1))
         elif final == "d":
-            self.row = first - 1
+            self.row = max(0, min(self.rows - 1, first - 1))
+            if self.col >= self.cols:      # a cursor move cancels pending wrap
+                self.col = self.cols - 1
         elif final == "G":
-            self.col = first - 1
+            self.col = max(0, min(self.cols - 1, first - 1))
         elif final == "A":
             self.row = max(0, self.row - first)
         elif final == "B":
@@ -139,7 +142,8 @@ class _Screen:
         elif final == "m" and not private:
             self._sgr(params)
         self.row = max(0, min(self.rows - 1, self.row))
-        self.col = max(0, min(self.cols - 1, self.col))
+        # col == cols is a valid terminal pending-wrap position after writing the last cell
+        self.col = max(0, min(self.cols, self.col))
 
     def feed(self, text: str) -> None:
         data = self._pending + text
@@ -175,11 +179,12 @@ class _Screen:
                 self.col = max(0, self.col - 1)
             elif ch == "\t":
                 self.col = min(self.cols - 1, (self.col // 8 + 1) * 8)
-            elif ch >= " " and 0 <= self.row < self.rows and 0 <= self.col < self.cols:
-                self.grid[self.row][self.col] = (ch, self.style)
-                self.col += 1
-                if self.col >= self.cols:
+            elif ch >= " ":
+                if self.col >= self.cols:      # terminal pending-wrap: wrap only on the next char
                     self._newline()
+                if 0 <= self.row < self.rows and 0 <= self.col < self.cols:
+                    self.grid[self.row][self.col] = (ch, self.style)
+                self.col += 1
             i += 1
 
     @staticmethod
@@ -222,6 +227,9 @@ class CommandPanel:
                  valign: str = "top") -> None:
         self.argv = argv.split() if isinstance(argv, str) else list(argv)
         self.interval, self.timeout, self.valign = interval, timeout, valign
+        # cmatrix (and its clones) leaves the terminal's last column unused for
+        # wrap safety; ask it for one extra column so our screen is filled edge to edge
+        self._cols_bias = 1 if self.argv and os.path.basename(self.argv[0]) == "cmatrix" else 0
         self._lock = threading.Lock()
         self._screen = _Screen(24, 80)
         self._stop = threading.Event()
@@ -245,7 +253,7 @@ class CommandPanel:
                 screen.clear()
             env = dict(os.environ)
             env.setdefault("TERM", "xterm")
-            env["COLUMNS"], env["LINES"] = str(cols), str(rows)
+            env["COLUMNS"], env["LINES"] = str(cols + self._cols_bias), str(rows)
             try:
                 proc = subprocess.Popen(
                     self.argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,

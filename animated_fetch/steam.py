@@ -10,10 +10,24 @@ from __future__ import annotations
 
 import math
 import random
+from functools import lru_cache
 
 from .canvas import Canvas
 
 GRAYS = ((58, 58, 58), (108, 108, 108), (168, 168, 168), (218, 218, 218))
+
+
+@lru_cache(maxsize=32)
+def _kernel(r: float) -> tuple[tuple[int, int, float], ...]:
+    """Gaussian splat offsets/weights for a plume radius, cached by radius."""
+    radius = int(math.ceil(r * 1.6))
+    out = []
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            k = math.exp(-(dx * dx + dy * dy) / (r * r))
+            if k > 0.06:
+                out.append((dx, dy, k))
+    return tuple(out)
 
 
 class SteamSim:
@@ -60,18 +74,19 @@ class SteamSim:
         """Draw the plume. `base_y` is the world y of the source; the plume rises above it."""
         s = cv.scale
         r = max(0.8, 0.95 * s)
-        R = int(math.ceil(r * 1.6))
-        kernel = [(dx, dy, math.exp(-(dx * dx + dy * dy) / (r * r)))
-                  for dy in range(-R, R + 1) for dx in range(-R, R + 1)
-                  if math.exp(-(dx * dx + dy * dy) / (r * r)) > 0.06]
+        kernel = _kernel(r)
+        sx, sy = cv.sx, cv.sy
+        width, height = cv.width, cv.height
         dens: dict[tuple[int, int], float] = {}
         for p in self.parts:
             w = self.weight * p["temp"] * gain
             for X, hh in p["trail"] + [(p["x"], p["h"])]:
-                ix, iy = int(X * cv.sx), int((base_y - hh) * cv.sy)
+                ix, iy = int(X * sx), int((base_y - hh) * sy)
                 for dx, dy, k in kernel:
-                    key = (ix + dx, iy + dy)
-                    dens[key] = dens.get(key, 0.0) + w * k
+                    kx, ky = ix + dx, iy + dy
+                    if 0 <= kx < width and 0 <= ky < height:
+                        key = (kx, ky)
+                        dens[key] = dens.get(key, 0.0) + w * k
         span = self.height + 3
         for (i, j), v in dens.items():
             if not (0 <= i < cv.width and 0 <= j < cv.height):

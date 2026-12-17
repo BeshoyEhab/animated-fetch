@@ -113,3 +113,29 @@ def test_info_panel_does_not_recompute_cached_frame_on_followup_ticks():
     finally:
         info_mod.text_frame = real
     assert count == 1
+
+
+def test_steam_kernel_is_cached():
+    from animated_fetch import steam
+
+    steam._kernel.cache_clear()
+    k1 = steam._kernel(1.9)
+    k2 = steam._kernel(1.9)
+    assert k1 == k2
+    info = steam._kernel.cache_info()
+    assert info.misses == 1 and info.hits == 1
+
+
+def test_steam_splat_reuses_cached_kernel_between_frames():
+    from animated_fetch import steam
+    from animated_fetch.canvas import Canvas
+    from animated_fetch.steam import SteamSim
+
+    steam._kernel.cache_clear()
+    sim = SteamSim(0.0, -5.0, 5.0, 12.0, rng=__import__("random").Random(1))
+    sim.preroll(30)
+    cv = Canvas(60, 30, 10.0, 15.0)
+    sim.splat(cv, 12.0)
+    sim.splat(cv, 12.0)
+    info = steam._kernel.cache_info()
+    assert info.misses <= 1

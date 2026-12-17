@@ -1,0 +1,96 @@
+"""Terminal lifecycle and in-place drawing."""
+
+from __future__ import annotations
+
+import os
+import select
+import sys
+from typing import TextIO
+
+from .frame import strip_ansi
+
+HIDE_CURSOR = "\x1b[?25l"
+SHOW_CURSOR = "\x1b[?25h"
+CLEAR_SCREEN = "\x1b[2J\x1b[H"
+
+
+def _frame_buffer(lines: list[str], height: int) -> str:
+    """Build one redraw buffer that returns to the top of the reserved block."""
+    if height <= 0:
+        return ""
+    rows = [lines[index] if index < len(lines) else "" for index in range(height)]
+    body = "".join(f"{line}\x1b[K\n" for line in rows)
+    return f"\x1b[{height}A\r{body}"
+
+
+class TerminalSession:
+    """Own cursor visibility, cbreak mode, drawing, and restoration."""
+
+    def __init__(
+        self,
+        input_stream: TextIO | None = None,
+        output_stream: TextIO | None = None,
+    ) -> None:
+        self.input = input_stream or sys.stdin
+        self.output = output_stream or sys.stdout
+        self.interactive = bool(
+            getattr(self.input, "isatty", lambda: False)()
+            and getattr(self.output, "isatty", lambda: False)()
+        )
+        self.fd = self.input.fileno() if self.interactive else None
+        self._old_term = None
+        self._active = False
+
+    def __enter__(self) -> "TerminalSession":
+        if self.interactive and self.fd is not None:
+            import termios
+            import tty
+
+            self._old_term = termios.tcgetattr(self.fd)
+            tty.setcbreak(self.fd)
+            self._active = True
+            self.output.write(HIDE_CURSOR)
+            self.output.flush()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self.interactive:
+            if self._old_term is not None:
+                import termios
+
+                termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_term)
+            self.output.write(SHOW_CURSOR)
+            self.output.flush()
+        self._active = False
+
+    def reserve(self, height: int) -> None:
+        if not self.interactive:
+            return
+        self.output.write("\n" * max(0, height))
+        self.output.flush()
+
+    def draw(self, lines: list[str], height: int) -> None:
+        if not self.interactive:
+            clean = [strip_ansi(line) for line in lines[: max(0, height)]]
+            if clean:
+                self.output.write("\n".join(clean) + "\n")
+                self.output.flush()
+            return
+        self.output.write(_frame_buffer(lines, height))
+        self.output.flush()
+
+    def clear(self, height: int) -> None:
+        if not self.interactive:
+            return
+        self.output.write(CLEAR_SCREEN + "\n" * max(0, height))
+        self.output.flush()
+
+    def wait_key(self, timeout: float) -> bool:
+        """Return True if a key is available (or when not interactive)."""
+        if not self.interactive or self.fd is None:
+            return True
+        ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
+        if not ready:
+            return False
+        os.read(self.fd, 64)
+        return True

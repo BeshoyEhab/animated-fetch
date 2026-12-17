@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "animated-fetch"
+version = "0.1.0"
+description = "A framework for animated terminal art (vector scenes, GIF, video) next to your fetch output"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+media = ["Pillow>=10"]
+unicode = ["wcwidth>=0.2"]
+dev = ["pytest>=8", "Pillow>=10"]
+
+[project.scripts]
+animated-fetch = "animated_fetch.cli:main"
+neural = "animated_fetch.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["animated_fetch*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

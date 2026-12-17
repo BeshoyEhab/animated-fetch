@@ -1,0 +1,137 @@
+"""Command line entry point: `animated-fetch` (and the legacy `python neural.py [auto|big|small]`)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shlex
+import sys
+
+from . import __version__
+from .app import App
+from .config import AppConfig, from_dict, load_file
+from .panels.factory import build_panel
+from .panels.scene import EggRule
+from .providers.base import ProviderChain
+from .providers.builtin import BuiltinProvider
+from .providers.command import CommandProvider
+from .providers.fastfetch import FastfetchProvider
+from .providers.neofetch import NeofetchProvider
+
+MEDIA_EXT = (".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
+
+
+def coerce(value: str):
+    for conv in (int, float):
+        try:
+            return conv(value)
+        except ValueError:
+            pass
+    return {"true": True, "false": False}.get(value.lower(), value)
+
+
+def art_spec(spec: str, opts: dict) -> dict:
+    """--art accepts a scene name, a media path, or 'cmd:<command>'."""
+    from .scene import available_scenes
+    if spec.startswith("cmd:"):
+        return {"type": "command", "argv": spec[4:], **opts}
+    if spec in available_scenes():
+        return {"type": "scene", "scene": spec, **opts}
+    if spec == "mug-classic":
+        return {"type": "mug-classic", **opts}
+    if os.path.exists(os.path.expanduser(spec)) or spec.lower().endswith(MEDIA_EXT):
+        return {"type": "media", "path": os.path.expanduser(spec), **opts}
+    raise SystemExit(f"--art {spec!r}: not a scene name, media file or cmd:...  (try --list)")
+
+
+def build_chain(cfg: AppConfig, info_cmd: str | None) -> ProviderChain:
+    if info_cmd:
+        return ProviderChain([CommandProvider("custom", shlex.split(info_cmd)), BuiltinProvider()])
+    table = {"fastfetch": lambda: FastfetchProvider(cfg.fastfetch_config), "neofetch": NeofetchProvider,
+             "builtin": BuiltinProvider}
+    return ProviderChain([table[name]() for name in cfg.providers if name in table])
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(prog="animated-fetch", description="Animated art next to your system info.")
+    ap.add_argument("legacy_size", nargs="?", choices=["auto", "big", "small"], help="old neural.py argument")
+    ap.add_argument("--art", help="scene name, image/GIF/video path, or cmd:<command>  (default: mug)")
+    ap.add_argument("-o", "--opt", action="append", default=[], metavar="KEY=VALUE",
+                    help="option for the art, e.g. -o view=top -o logo=rust")
+    ap.add_argument("--info", metavar="CMD", help="use this command's output instead of fastfetch/neofetch")
+    ap.add_argument("--fastfetch-config", metavar="PATH")
+    ap.add_argument("--config", metavar="PATH", help=f"TOML config (default: {'~/.config/animated-fetch/config.toml'})")
+    ap.add_argument("--fps", type=int)
+    ap.add_argument("--gap", type=int)
+    ap.add_argument("--color", choices=["auto", "truecolor", "256"])
+    ap.add_argument("--max-scale", type=float, metavar="X", help="cap the art zoom (0 = unlimited)")
+    ap.add_argument("--no-eggs", action="store_true", help="never swap in easter-egg scenes on huge terminals")
+    ap.add_argument("--egg", metavar="SCENE", help="force this scene as the easter egg (for testing)")
+    ap.add_argument("--once", action="store_true", help="draw one frame and exit")
+    ap.add_argument("--new-scene", metavar="NAME", help="create a starter scene you can edit (in ~/.config/animated-fetch/scenes)")
+    ap.add_argument("--list", action="store_true", help="list available scenes and logos")
+    ap.add_argument("--debug", action="store_true")
+    ap.add_argument("--version", action="version", version=f"animated-fetch {__version__}")
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse(sys.argv[1:] if argv is None else argv)
+    if args.new_scene:
+        from .scene import create_scene_file
+        try:
+            path = create_scene_file(args.new_scene)
+        except ValueError as exc:
+            print(f"animated-fetch: {exc}", file=sys.stderr)
+            return 2
+        print(f"created {path}\ntry it:  animated-fetch --art {args.new_scene}")
+        return 0
+    if args.list:
+        from .logos import available_logos
+        from .scene import PLUGIN_ERRORS, available_scenes
+        print("scenes:", ", ".join(available_scenes()))
+        print("logos: ", ", ".join(available_logos()))
+        for err in PLUGIN_ERRORS:
+            print("warning:", err, file=sys.stderr)
+        return 0
+
+    opts = {}
+    for item in args.opt:
+        if "=" not in item:
+            print(f"animated-fetch: -o expects KEY=VALUE, got {item!r}", file=sys.stderr)
+            return 2
+        key, value = item.split("=", 1)
+        opts[key] = coerce(value)
+    try:
+        cfg = from_dict(load_file(args.config))
+        for key in ("fps", "gap", "color"):
+            if getattr(args, key) is not None:
+                setattr(cfg, key, getattr(args, key))
+        cfg.debug, cfg.once = args.debug, args.once
+        if args.fastfetch_config:
+            cfg.fastfetch_config = args.fastfetch_config
+        if args.art:
+            cfg.panels["art"] = art_spec(args.art, opts)
+        elif opts:
+            cfg.panels["art"].update(opts)
+        art = cfg.panels.get("art", {})
+        if args.legacy_size and args.legacy_size != "auto" and not args.art:
+            cfg.panels["art"] = {"type": "mug-classic", "profile": args.legacy_size}
+        if art.get("type", "scene") == "scene":
+            if args.no_eggs:
+                cfg.panels["art"]["eggs"] = False
+            if args.max_scale is not None:
+                cfg.panels["art"]["max_scale"] = args.max_scale or None
+            if args.egg:
+                cfg.panels["art"]["force_egg"] = args.egg
+        chain = build_chain(cfg, args.info)
+        panels = {name: build_panel(spec, chain, cfg.color) for name, spec in cfg.panels.items()}
+        app = App(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors)
+    except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
+        print(f"animated-fetch: {exc}", file=sys.stderr)
+        return 2
+    return app.run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

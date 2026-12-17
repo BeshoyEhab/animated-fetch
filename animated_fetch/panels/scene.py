@@ -1,0 +1,154 @@
+"""Panel that fits any Scene into a rectangle at any zoom, with size-triggered easter eggs."""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+
+from ..canvas import Canvas, render_halfblocks
+from ..color import detect_mode, scale
+from ..frame import Frame, Size, blank_frame
+from ..logos import resolve_logo
+from ..scene import SIM_HZ, Scene, make_scene
+from .base import RenderContext
+
+_UNSET = object()
+
+
+@dataclass(frozen=True)
+class EggRule:
+    """When the art area is at least this big, swap in `scene` with this probability."""
+    min_cols: int
+    min_rows: int
+    scene: str
+    probability: float = 0.3
+
+
+DEFAULT_EGGS = (EggRule(110, 52, "water-tank", 0.3),)
+
+
+class ScenePanel:
+    def __init__(self, scene: str = "mug", eggs: bool | list[EggRule] = True, force_egg: str | None = None,
+                 max_scale: float | str | None = "auto", color: str = "auto", seed: int | None = None,
+                 logo: object = _UNSET, **opts) -> None:
+        self.name = scene
+        self.opts = opts
+        self.logo_opt = logo
+        self.logo = None if logo is _UNSET else resolve_logo(logo)
+        self._watermark = None
+        self.max_scale = max_scale
+        self.mode = detect_mode(color)
+        self.rules = [] if eggs is False else list(DEFAULT_EGGS if eggs is True else eggs)
+        self.force_egg = force_egg
+        self.seed = seed
+        self._roll = random.Random(seed).random()       # fixed per session: no flicker on resize
+        self.scene: Scene = self._create_scene(scene)
+        self.active = scene
+        self.internal_tick = 0
+        self._shape: tuple | None = None
+        self.focus_row = 0
+        self._cap_rows = 0
+
+    def _scene_opts(self, opts: dict) -> dict:
+        return {**opts, "seed": self.seed} if self.seed is not None else opts
+
+    def _create_scene(self, name: str) -> Scene:
+        opts = self._scene_opts(self.opts if name == self.name else {})
+        scene = make_scene(name, **opts)
+        self._watermark = None
+        if self.logo_opt is _UNSET:
+            return scene
+        if getattr(scene, "accepts_logo", False):
+            return make_scene(name, logo=self.logo, **opts)
+        # any other scene still gets the logo as a dim backdrop behind its action
+        self._watermark = self.logo
+        return scene
+
+    def _draw_watermark(self, cv: Canvas) -> None:
+        sc = self.scene
+        size = min(sc.width * 0.55, sc.height * 0.65)
+        cv.bitmap(self._watermark, (sc.width - size) / 2, (sc.height - size) / 2, size, size,
+                  post=lambda c, wx, wy: scale(c, 0.30))
+
+    # ---- scene selection ----
+    def _pick(self, avail: Size) -> str:
+        if self.force_egg:
+            return self.force_egg
+        for rule in self.rules:
+            if avail.columns >= rule.min_cols and avail.rows >= rule.min_rows and self._roll < rule.probability:
+                return rule.scene
+        return self.name
+
+    def _select(self, avail: Size) -> None:
+        wanted = self._pick(avail)
+        if wanted != self.active:
+            self.active = wanted
+            self.scene = self._create_scene(wanted)
+            self.internal_tick, self._shape = 0, None
+
+    # ---- geometry ----
+    def _fit(self, avail: Size) -> tuple[float, int, int] | None:
+        sc = self.scene
+        s = min(avail.columns / sc.width, avail.rows * 2 / sc.height)
+        cap = self.max_scale
+        if cap == "auto":   # ordinary terminals get a normal mug; zoom grows quadratically on tall ones
+            cap = 1.1 * max(1.0, (self._cap_rows / 36) ** 2)
+        if cap:
+            s = min(s, float(cap))
+        if s < sc.min_scale:
+            return None
+        return s, max(1, min(avail.columns, int(sc.width * s))), max(2, min(avail.rows * 2, int(sc.height * s)) // 2 * 2)
+
+    def preferred_size(self, available: Size) -> Size:
+        self._cap_rows = available.rows
+        self._select(available)
+        fit = self._fit(available)
+        return Size(0, 0) if fit is None else Size(fit[1], fit[2] // 2)
+
+    def start(self) -> None:
+        self.scene.reset()
+
+    def stop(self) -> None:
+        self._shape = None
+
+    # ---- simulation + drawing ----
+    def advance(self, elapsed: float) -> None:
+        target = max(0, int(elapsed * SIM_HZ))
+        if target < self.internal_tick or target - self.internal_tick > 100:
+            self.internal_tick = max(0, target - 1)
+        while self.internal_tick < target:
+            self.internal_tick += 1
+            self.scene.step(self.internal_tick)
+
+    def build_canvas(self, size: Size, elapsed: float) -> Canvas | None:
+        self._select(size)
+        fit = self._fit(size)
+        if fit is None:
+            return None
+        _, pw, ph = fit
+        if self._shape != (self.active, pw, ph):
+            self._shape = (self.active, pw, ph)
+            self.scene.reset()
+            self.internal_tick = 0
+        self.advance(elapsed)
+        cv = Canvas(pw, ph, self.scene.width, self.scene.height)
+        if self._watermark is not None:
+            self._draw_watermark(cv)
+        self.scene.draw(cv, self.internal_tick)
+        focus = self.scene.focus_y if self.scene.focus_y is not None else self.scene.height / 2
+        self.focus_row = int(focus * cv.sy) // 2
+        return cv
+
+    def render(self, size: Size, ctx: RenderContext) -> Frame:
+        cv = self.build_canvas(size, ctx.elapsed)
+        if cv is None:
+            return blank_frame(size.columns, size.rows)
+        lines = render_halfblocks(cv.rows, self.mode)
+        left = max(0, (size.columns - cv.width) // 2)
+        top = max(0, (size.rows - len(lines)) // 2)
+        self.focus_row += top
+        out = [" " * size.columns for _ in range(size.rows)]
+        for k, line in enumerate(lines):
+            if 0 <= top + k < size.rows:
+                out[top + k] = " " * left + line + " " * max(0, size.columns - left - cv.width)
+        return Frame(size.columns, size.rows, out)

@@ -1,0 +1,126 @@
+import sys
+
+import pytest
+
+from animated_fetch.frame import sanitize_text
+from animated_fetch.providers.base import (
+    InfoProvider,
+    ProviderChain,
+    ProviderError,
+)
+from animated_fetch.providers.builtin import BuiltinProvider
+from animated_fetch.providers.command import CommandProvider
+from animated_fetch.providers.fastfetch import FastfetchProvider
+from animated_fetch.providers.neofetch import NeofetchProvider
+
+
+class WorkingProvider:
+    def fetch(self):
+        return ["OS      TestOS"]
+
+
+class FailingProvider:
+    def fetch(self):
+        raise ProviderError("nope")
+
+
+def test_builtin_provider_lines():
+    lines = BuiltinProvider().fetch()
+    assert any("OS" in line for line in lines)
+    assert any("User" in line for line in lines)
+    assert all(line for line in lines)
+
+
+def test_builtin_provider_survives_missing_proc(monkeypatch, tmp_path):
+    provider = BuiltinProvider(proc_root=str(tmp_path / "nope"), os_release=str(tmp_path / "nope"))
+    lines = provider.fetch()
+    assert lines
+    monkeypatch.setattr("platform.system", lambda: "TestOS")
+    assert any("TestOS" in line for line in BuiltinProvider(proc_root=str(tmp_path / "nope"), os_release=str(tmp_path / "nope")).fetch())
+
+
+def test_chain_falls_back_and_records_errors():
+    chain = ProviderChain([FailingProvider(), WorkingProvider()])
+    assert chain.fetch() == ["OS      TestOS"]
+    assert len(chain.errors) == 1
+    assert "nope" in chain.errors[0]
+
+
+def test_chain_returns_empty_when_all_fail():
+    chain = ProviderChain([FailingProvider(), FailingProvider()])
+    assert chain.fetch() == []
+    assert len(chain.errors) == 2
+
+
+def test_command_provider_captures_stdout():
+    provider = CommandProvider("py", [sys.executable, "-c", "print('hello')"])
+    assert provider.fetch() == ["hello"]
+
+
+def test_command_provider_raises_on_nonzero_exit():
+    provider = CommandProvider("py", [sys.executable, "-c", "import sys; sys.exit(3)"])
+    with pytest.raises(ProviderError):
+        provider.fetch()
+
+
+def test_fastfetch_uses_config_when_present(monkeypatch, tmp_path):
+    cfg = tmp_path / "neo.jsonc"
+    cfg.write_text("{}")
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        seen["kwargs"] = kwargs
+        return SimpleNamespace(returncode=0, stdout="OS      x\n")
+
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/fastfetch")
+    monkeypatch.setattr("subprocess.run", fake_run)
+    provider = FastfetchProvider(config_path=str(cfg))
+    assert provider.fetch() == ["OS      x"]
+    assert seen["argv"][0] == "fastfetch"
+    assert seen["argv"][1] == "-c"
+    assert seen["argv"][2] == str(cfg)
+    assert "--pipe" in seen["argv"]
+    assert seen["kwargs"]["timeout"] == provider.timeout
+
+
+def test_fastfetch_plain_without_config(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        return SimpleNamespace(returncode=0, stdout="OS      x\n")
+
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/fastfetch")
+    monkeypatch.setattr("subprocess.run", fake_run)
+    provider = FastfetchProvider(config_path=str(tmp_path / "missing.jsonc"))
+    assert provider.fetch() == ["OS      x"]
+    assert seen["argv"] == ["fastfetch", "--pipe", "false", "--logo", "none"]
+
+
+def test_fastfetch_missing_binary_raises(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    with pytest.raises(ProviderError):
+        FastfetchProvider().fetch()
+
+
+def test_neofetch_default_args(monkeypatch):
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        return SimpleNamespace(returncode=0, stdout="OS      x\n")
+
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/neofetch")
+    monkeypatch.setattr("subprocess.run", fake_run)
+    NeofetchProvider().fetch()
+    assert seen["argv"] == ["neofetch", "--stdout", "--off"]
+
+
+def test_sanitize_text_strips_cursor_and_cr():
+    assert sanitize_text("a\x1b[2Jb\r") == "ab"
+
+
+class SimpleNamespace:
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)

@@ -1,0 +1,145 @@
+# animated-fetch
+
+A framework for **animated terminal art** next to your `fastfetch` / `neofetch` output.
+The art can be a vector **scene** (drawn at any size), an **image / GIF / video**, or the live output of a **command**.
+The Python mug is just the built-in example scene.
+
+| side | angled | top (latte art) | water tank (easter egg) |
+|---|---|---|---|
+| ![](previews/mug-side.gif) | ![](previews/mug-angled.gif) | ![](previews/mug-top.gif) | ![](previews/water-tank.gif) |
+
+## Install
+
+```bash
+pip install -e .              # core, no dependencies
+pip install -e '.[media]'     # + Pillow for images/GIFs (video also needs the ffmpeg binary)
+animated-fetch                # or: python neural.py   (old entry point still works)
+```
+
+Put it in `~/.config/fish/config.fish` (or your shell rc) to run on every new terminal.
+
+## Use it
+
+```bash
+animated-fetch --list                                   # scenes and logos available
+animated-fetch --art mug -o view=top                    # camera above the cup
+animated-fetch --art mug -o logo=none -o steam=false    # bare mug
+animated-fetch --art mug -o logo=rust                   # any registered logo
+animated-fetch --art ~/loop.gif                         # any GIF / PNG / JPG
+animated-fetch --art ~/clip.mp4                         # video (ffmpeg)
+animated-fetch --art 'cmd:cmatrix -b'                   # a command's live output
+animated-fetch --info 'echo hello'                      # custom info text
+animated-fetch --egg water-tank --max-scale 0           # force the easter egg / unlimited zoom
+animated-fetch --once                                   # draw one frame and exit
+```
+
+Install **animated-fetch-gallery** to get more scenes (language-logo mugs, OS logos, Asteroids, Pac-Man).
+
+## The steam, and why the mug has three views
+
+The wavy lines above the mug are **steam** from the coffee (a small particle simulation, not a drawing).
+A real camera sees only one of two things:
+
+* **Side view** — you can't see into the cup, so there is *no coffee surface* and the rim is a flat line. Steam rises above it.
+* **Top view** — you look straight down: round rim, round coffee, steam drifting toward you, and the logo becomes **latte art** (the only place a logo is visible from above).
+* **Angled** — the in-between: elliptical rim, coffee visible, steam rising.
+
+`-o view=side|angled|top` chooses. (The old hand-drawn sprite showed a dark band at the rim, which mixed both views; it is still available as `--art mug-classic`.)
+
+## Logo or no logo
+
+Every scene, image/GIF/video and `mug-classic` accepts `-o logo=<name>` or `-o logo=none` (`animated-fetch --list` shows all registered logos).
+Scenes with a natural surface place the logo on the object itself (mug body or latte art, water-tank emblem, comet head, spinning OS logo); other scenes draw it as a dim backdrop behind the action. The gallery adds a big fiery `comet` scene sized around its logo.
+
+## Dynamic size
+
+Scenes are drawn in *world units* onto a canvas that matches the terminal, so the same code gives a 20-column mug or a 100-column one.
+By default zoom stays modest on ordinary terminals and **grows with terminal height**, so big monitors get a huge mug (`--max-scale X` caps it, `0` removes the cap).
+On very big terminals (art area >= 110 x 52 cells) there is a 30 % chance per session that the **water tank** appears instead. Rules live in `panels/scene.py` (`DEFAULT_EGGS`); `--no-eggs` turns them off.
+
+## Write your own scene (about 15 lines)
+
+```python
+from animated_fetch.scene import Scene, register_scene
+
+@register_scene("bouncer")
+class Bouncer(Scene):
+    width, height = 40.0, 20.0           # world units; any aspect ratio
+
+    def reset(self):
+        self.x, self.vx = 5.0, 0.6
+
+    def step(self, tick):                 # called 10 times per second
+        self.x += self.vx
+        if not 3 < self.x < 37:
+            self.vx = -self.vx
+
+    def draw(self, cv, tick):             # cv: Canvas in world units
+        cv.ellipse(self.x, 10, 3, 3, (255, 120, 60))
+        cv.rect(0, 18, 40, 1, (90, 90, 90))
+```
+
+Canvas primitives: `rect`, `ellipse`, `poly`, `line`, `sector` (pac-man wedges), `glow` (soft alpha), `bitmap`, and `ERASE` to cut holes.
+A fill is an `(r, g, b)` tuple or a shader `f(u, v) -> color` for gradients. Try it without a terminal:
+
+```bash
+python -m animated_fetch.preview bouncer -o bouncer.gif --frames 60
+```
+
+### Share scenes and logos as a package
+
+```toml
+[project.entry-points."animated_fetch.scenes"]
+bouncer = "mypkg.scenes:Bouncer"
+
+[project.entry-points."animated_fetch.logos"]
+mylogo = "mypkg.logos:make_logo"      # returns a canvas.Bitmap
+```
+
+A plugin that crashes on import is skipped with a warning in `--list`; it never breaks your prompt.
+
+## Config (`~/.config/animated-fetch/config.toml`)
+
+```toml
+fps = 10
+gap = 3
+
+[info]
+providers = ["fastfetch", "neofetch", "builtin"]    # first one that works wins
+fastfetch_config = "~/.config/fastfetch/neo.jsonc"
+
+[panels.art]
+type = "scene"          # scene | media | command | mug-classic
+scene = "mug"
+view = "side"
+logo = "python"
+```
+
+Dashboards: add more panels and a `[layout]` tree (`rows` / `columns` / `panel`, see `layout.py`).
+
+## Layout of the code
+
+```
+canvas.py   resolution-independent pixels + half-block renderer
+scene.py    Scene base class, registry, entry-point loading
+steam.py    steam physics        logos.py   logo registry
+scenes/     mug, water-tank      panels/    scene, media, command, info, mug-classic
+providers/  fastfetch, neofetch, builtin, command     app.py  frame loop     cli.py  CLI
+```
+
+`pytest` runs everything (needs Pillow; one test uses ffmpeg if present).
+
+## Make your own animation
+
+No packaging needed:
+
+```bash
+animated-fetch --new-scene my-ball     # writes ~/.config/animated-fetch/scenes/my_ball.py
+$EDITOR ~/.config/animated-fetch/scenes/my_ball.py
+animated-fetch --art my-ball           # run it
+```
+
+A scene is one class with three methods: `reset()` (starting state), `step(tick)` (move things, 10x per second)
+and `draw(cv, tick)` (paint with `cv.rect`, `cv.ellipse`, `cv.poly`, `cv.line`, `cv.glow`, `cv.bitmap`).
+Every `*.py` file in that folder is loaded at startup; a mistake in one is reported by `--list` and never breaks
+your prompt. Set `$ANIMATED_FETCH_SCENES` to use another folder.

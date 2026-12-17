@@ -6,8 +6,9 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 
-from ..canvas import blit, render_halfblocks
+from ..canvas import blit, render_halfblocks, render_halfblocks_rgb, render_halfblocks_rgba
 from ..color import detect_mode, lerp
 from ..frame import Frame, Size, blank_frame
 from ..logos import logo_plate, resolve_logo
@@ -41,6 +42,9 @@ def _probe_video(path: str) -> tuple[int, int] | None:
 
 
 class MediaPanel:
+    CACHE_SIZE = 120
+    RESIZE_DEBOUNCE = 0.2
+
     def __init__(self, path: str, color: str = "auto", fps: int = 10, loop: bool = True,
                  logo: str | None = None) -> None:
         self.path, self.mode, self.fps, self.loop = path, detect_mode(color), fps, loop
@@ -49,11 +53,13 @@ class MediaPanel:
         self.Image, self.ImageSequence = _pillow()
         self._video_src = (640, 360)
         self._frames: list[tuple[object, float]] = []   # (PIL image RGBA, seconds)
-        self._cache: dict[tuple, list[str]] = {}
+        self._cache: OrderedDict[tuple, list[str]] = OrderedDict()
         self._video_lock = threading.Lock()
-        self._video_frame: list[list] | None = None
+        self._video_frame: bytes | None = None
         self._video_proc: subprocess.Popen | None = None
         self._video_size: tuple[int, int] | None = None
+        self._pending_size: tuple[int, int] | None = None
+        self._pending_since = 0.0
         if not self.is_video:
             self._load_image()
         else:
@@ -85,6 +91,7 @@ class MediaPanel:
         pass
 
     def stop(self) -> None:
+        self._pending_size = None
         if self._video_proc:
             self._video_proc.kill()
             self._video_proc = None
@@ -109,15 +116,24 @@ class MediaPanel:
 
     def _rows_for(self, index: int, w: int, h: int) -> list[str]:
         key = (index, w, h)
-        if key not in self._cache:
-            if len(self._cache) > 400:
-                self._cache.clear()
-            img = self._frames[index][0].resize((w, h), self.Image.LANCZOS)
-            raw = img.tobytes()
+        cached = self._cache.get(key)
+        if cached is not None:
+            if hasattr(self._cache, "move_to_end"):
+                self._cache.move_to_end(key)
+            return cached
+        img = self._frames[index][0].resize((w, h), self.Image.LANCZOS)
+        raw = img.tobytes()
+        if self.logo is None:
+            lines = render_halfblocks_rgba(raw, w, h, self.mode)
+        else:
             rows = [[(raw[k], raw[k + 1], raw[k + 2]) if raw[k + 3] >= 128 else None
                      for k in range((y * w) * 4, (y * w + w) * 4, 4)] for y in range(h)]
-            self._cache[key] = render_halfblocks(self._overlay_logo(rows, w, h), self.mode)
-        return self._cache[key]
+            lines = render_halfblocks(self._overlay_logo(rows, w, h), self.mode)
+        self._cache[key] = lines
+        if hasattr(self._cache, "popitem"):
+            while len(self._cache) > self.CACHE_SIZE:
+                self._cache.popitem(last=False)
+        return lines
 
     def _frame_index(self, elapsed: float) -> int:
         t = elapsed % self._total if self.loop else min(elapsed, self._total - 1e-6)
@@ -131,6 +147,7 @@ class MediaPanel:
     def _start_video(self, w: int, h: int) -> None:
         self.stop()
         self._video_size, self._video_frame = (w, h), None
+        self._pending_size = None
         self._video_proc = subprocess.Popen(
             ["ffmpeg", "-loglevel", "error", "-stream_loop", "-1" if self.loop else "0", "-i", self.path,
              "-vf", f"fps={self.fps},scale={w}:{h}:flags=lanczos", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -144,23 +161,39 @@ class MediaPanel:
             buf = proc.stdout.read(size)
             if len(buf) < size:
                 break
-            rows = [[tuple(buf[(y * w + x) * 3:(y * w + x) * 3 + 3]) for x in range(w)] for y in range(h)]
             with self._video_lock:
-                self._video_frame = rows
+                self._video_frame = buf
             nxt += 1 / self.fps
             time.sleep(max(0.0, nxt - time.monotonic()))
+
+    def _video_lines(self, raw: bytes, w: int, h: int) -> list[str]:
+        if self.logo is None:
+            return render_halfblocks_rgb(raw, w, h, self.mode)
+        rows = [[(raw[(y * w + x) * 3], raw[(y * w + x) * 3 + 1], raw[(y * w + x) * 3 + 2])
+                 for x in range(w)] for y in range(h)]
+        return render_halfblocks(self._overlay_logo(rows, w, h), self.mode)
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
         left_w = size.columns
         if self.is_video:
             w, h = self._target(size, *self._src_size())
-            if self._video_size != (w, h):
-                self._start_video(w, h)
+            target = (w, h)
+            if self._video_size != target:
+                if self._video_size is None:
+                    self._start_video(w, h)
+                else:
+                    now = time.monotonic()
+                    if self._pending_size != target:
+                        self._pending_size, self._pending_since = target, now
+                    elif now - self._pending_since >= self.RESIZE_DEBOUNCE:
+                        self._start_video(w, h)
             with self._video_lock:
-                rows = self._video_frame
-            if rows:
-                rows = self._overlay_logo(rows, w, h)
-            lines = render_halfblocks(rows, self.mode) if rows else [" " * w for _ in range(h // 2)]
+                raw = self._video_frame
+            cur = self._video_size or target
+            if raw and len(raw) == cur[0] * cur[1] * 3:
+                lines = self._video_lines(raw, *cur)
+            else:
+                lines = [" " * cur[0] for _ in range(cur[1] // 2)]
         else:
             w, h = self._target(size, *self._src_size())
             lines = self._rows_for(self._frame_index(ctx.elapsed), w, h)

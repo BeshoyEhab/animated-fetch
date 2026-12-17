@@ -178,6 +178,28 @@ def blit(rows: list[list[RGB | None]], bmp: Bitmap, x: float, y: float, w: float
                 rows[j][i] = lerp(rows[j][i] or bg, c, alpha)
 
 
+def _halfblock_row(pairs, quant, mode: str) -> str:
+    line: list[str] = []
+    prev: tuple | None = None
+    for t, b in pairs:
+        t, b = quant(t), quant(b)
+        if t is None and b is None:
+            fg, bg, ch = None, None, " "
+        elif t == b:
+            fg, bg, ch = t, None, "█"
+        elif t is None:
+            fg, bg, ch = b, None, "▄"
+        elif b is None:
+            fg, bg, ch = t, None, "▀"
+        else:
+            fg, bg, ch = t, b, "▀"
+        if (fg, bg) != prev:
+            line.append(sgr(fg, bg, mode))
+            prev = (fg, bg)
+        line.append(ch)
+    return "".join(line) + "\x1b[0m"
+
+
 def render_halfblocks(rows: list[list[RGB | None]], mode: str = "truecolor") -> list[str]:
     """Pixel rows -> text lines. Each text row packs two pixel rows into '▀▄█'."""
     quant = (lambda c: c) if mode == "truecolor" else (lambda c: None if c is None else _q(c))
@@ -187,25 +209,59 @@ def render_halfblocks(rows: list[list[RGB | None]], mode: str = "truecolor") -> 
     for y in range(0, len(rows), 2):
         top = rows[y]
         bot = rows[y + 1] if y + 1 < len(rows) else blank
-        line: list[str] = []
-        prev: tuple | None = None
-        for t, b in zip(top, bot):
-            t, b = quant(t), quant(b)
-            if t is None and b is None:
-                fg, bg, ch = None, None, " "
-            elif t == b:
-                fg, bg, ch = t, None, "█"
-            elif t is None:
-                fg, bg, ch = b, None, "▄"
-            elif b is None:
-                fg, bg, ch = t, None, "▀"
-            else:
-                fg, bg, ch = t, b, "▀"
-            if (fg, bg) != prev:
-                line.append(sgr(fg, bg, mode))
-                prev = (fg, bg)
-            line.append(ch)
-        out.append("".join(line) + "\x1b[0m")
+        out.append(_halfblock_row(zip(top, bot), quant, mode))
+    return out
+
+
+def render_halfblocks_rgb(buf: bytes | bytearray | memoryview, width: int, height: int,
+                          mode: str = "truecolor") -> list[str]:
+    """Fast path for opaque packed rgb24 frames (no per-pixel tuples)."""
+    quant = (lambda c: c) if mode == "truecolor" else (lambda c: None if c is None else _q(c))
+    out: list[str] = []
+    stride = width * 3
+
+    def colour(off: int) -> RGB:
+        return (buf[off], buf[off + 1], buf[off + 2])
+
+    for y in range(0, height, 2):
+        top = y * stride
+        has_bot = y + 1 < height
+        bot = (y + 1) * stride
+
+        def pairs(top=top, bot=bot, has_bot=has_bot):
+            for x in range(width):
+                t = colour(top + x * 3)
+                b = colour(bot + x * 3) if has_bot else None
+                yield t, b
+
+        out.append(_halfblock_row(pairs(), quant, mode))
+    return out
+
+
+def render_halfblocks_rgba(buf: bytes | bytearray | memoryview, width: int, height: int,
+                           mode: str = "truecolor", alpha_threshold: int = 128) -> list[str]:
+    """Fast path for packed rgba32 frames; pixels below alpha_threshold are transparent."""
+    quant = (lambda c: c) if mode == "truecolor" else (lambda c: None if c is None else _q(c))
+    out: list[str] = []
+    stride = width * 4
+
+    def colour(off: int) -> RGB | None:
+        if buf[off + 3] < alpha_threshold:
+            return None
+        return (buf[off], buf[off + 1], buf[off + 2])
+
+    for y in range(0, height, 2):
+        top = y * stride
+        has_bot = y + 1 < height
+        bot = (y + 1) * stride
+
+        def pairs(top=top, bot=bot, has_bot=has_bot):
+            for x in range(width):
+                t = colour(top + x * 4)
+                b = colour(bot + x * 4) if has_bot else None
+                yield t, b
+
+        out.append(_halfblock_row(pairs(), quant, mode))
     return out
 
 

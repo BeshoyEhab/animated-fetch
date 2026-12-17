@@ -139,3 +139,113 @@ def test_steam_splat_reuses_cached_kernel_between_frames():
     sim.splat(cv, 12.0)
     info = steam._kernel.cache_info()
     assert info.misses <= 1
+
+
+def test_render_halfblocks_from_raw_rgb_matches_rows():
+    from animated_fetch.canvas import render_halfblocks, render_halfblocks_rgb
+
+    w, h = 4, 3
+    buf = bytes([(x * 40 + y * 90 + c * 30) % 256 for y in range(h) for x in range(w) for c in range(3)])
+    rows = [[tuple(buf[(y * w + x) * 3:(y * w + x) * 3 + 3]) for x in range(w)] for y in range(h)]
+    for mode in ("truecolor", "256"):
+        assert render_halfblocks_rgb(buf, w, h, mode) == render_halfblocks(rows, mode)
+
+
+def test_render_halfblocks_from_raw_rgba_handles_transparency():
+    from animated_fetch.canvas import render_halfblocks, render_halfblocks_rgba
+
+    w, h = 2, 2
+    buf = bytes([255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 128, 10, 20, 30, 10])
+    rows = [[(buf[k], buf[k + 1], buf[k + 2]) if buf[k + 3] >= 128 else None
+             for k in range(y * w * 4, (y + 1) * w * 4, 4)] for y in range(h)]
+    assert render_halfblocks_rgba(buf, w, h, "truecolor") == render_halfblocks(rows, "truecolor")
+
+
+def test_media_frame_cache_is_bounded_lru(tmp_path):
+    from PIL import Image
+    from animated_fetch.frame import Size
+    from animated_fetch.panels.base import RenderContext
+    from animated_fetch.panels.media import MediaPanel
+
+    path = tmp_path / "a.png"
+    Image.new("RGBA", (16, 16), (10, 120, 200, 255)).save(path)
+    panel = MediaPanel(str(path), color="truecolor")
+    panel.CACHE_SIZE = 3
+    for cols in range(4, 12):
+        panel.render(Size(cols, 6), RenderContext(0, 0.0, 10))
+    assert len(panel._cache) <= 3
+    # recently used entries survive, stale ones are evicted
+    panel.render(Size(11, 6), RenderContext(0, 0.0, 10))
+    assert len(panel._cache) == 3
+
+
+def test_video_pump_stores_raw_bytes_not_tuple_grid(tmp_path):
+    import io
+    import threading
+    from animated_fetch.panels.media import MediaPanel
+
+    class FakeProc:
+        def __init__(self, data):
+            self.stdout = io.BytesIO(data)
+            self._done = False
+
+        def poll(self):
+            return 0 if self._done else None
+
+    panel = object.__new__(MediaPanel)
+    panel.fps = 100
+    panel._video_lock = threading.Lock()
+    panel._video_proc = None
+    panel._video_frame = None
+    w, h = 2, 2
+    raw = bytes(range(12))
+    proc = FakeProc(raw)
+
+    def fake_sleep(_):
+        proc._done = True
+
+    import animated_fetch.panels.media as media_mod
+    real_sleep = media_mod.time.sleep
+    media_mod.time.sleep = fake_sleep
+    try:
+        panel._video_proc = proc
+        panel._pump(proc, w, h)
+    finally:
+        media_mod.time.sleep = real_sleep
+    assert isinstance(panel._video_frame, bytes)
+    assert len(panel._video_frame) == w * h * 3
+
+
+def test_video_resize_is_debounced(tmp_path, monkeypatch):
+    from animated_fetch.frame import Size
+    from animated_fetch.panels.base import RenderContext
+    import animated_fetch.panels.media as media_mod
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"\x00")
+    if not __import__("shutil").which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    panel = media_mod.MediaPanel(str(video), color="truecolor")
+    starts = []
+    monkeypatch.setattr(panel, "_start_video", lambda w, h: starts.append((w, h)))
+    now = [100.0]
+    monkeypatch.setattr(media_mod.time, "monotonic", lambda: now[0])
+    # No video running yet: first render starts immediately.
+    panel.render(Size(16, 8), RenderContext(0, 0.0, 10))
+    assert starts == [(16, 8)]
+    # Simulate a running stream at the started size.
+    panel._video_size = (16, 8)
+    panel._video_frame = bytes(16 * 8 * 3)
+    starts.clear()
+    # Resizing once only records the pending size (no restart yet).
+    panel.render(Size(20, 8), RenderContext(0, 0.0, 10))
+    assert starts == []
+    now[0] += 0.05
+    panel.render(Size(20, 8), RenderContext(0, 0.0, 10))
+    assert starts == []
+    # Switching to another size before the debounce window resets it.
+    now[0] += 0.05
+    panel.render(Size(24, 8), RenderContext(0, 0.0, 10))
+    now[0] += 0.25
+    panel.render(Size(24, 8), RenderContext(0, 0.0, 10))
+    assert starts == [(24, 12)]

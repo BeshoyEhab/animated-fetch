@@ -17,14 +17,20 @@ _UNSET = object()
 
 @dataclass(frozen=True)
 class EggRule:
-    """When the art area is at least this big, swap in `scene` with this probability."""
+    """When the art area is at least this big, swap in `scene` with this probability.
+
+    `art` scopes the rule to one base scene name (e.g. "mug"); None lets the rule
+    apply to any art.  Easter eggs are meant to be rare surprises for a specific
+    piece of art, not a global scene swap.
+    """
     min_cols: int
     min_rows: int
     scene: str
     probability: float = 0.3
+    art: str | None = None
 
 
-DEFAULT_EGGS = (EggRule(110, 52, "water-tank", 0.3),)
+DEFAULT_EGGS = (EggRule(160, 64, "water-tank", 0.15, art="mug"),)
 
 
 class ScenePanel:
@@ -75,6 +81,8 @@ class ScenePanel:
         if self.force_egg:
             return self.force_egg
         for rule in self.rules:
+            if rule.art is not None and rule.art != self.name:
+                continue
             if avail.columns >= rule.min_cols and avail.rows >= rule.min_rows and self._roll < rule.probability:
                 return rule.scene
         return self.name

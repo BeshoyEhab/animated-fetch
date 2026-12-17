@@ -55,7 +55,7 @@ Scenes with a natural surface place the logo on the object itself (mug body or l
 
 Scenes are drawn in *world units* onto a canvas that matches the terminal, so the same code gives a 20-column mug or a 100-column one.
 By default zoom stays modest on ordinary terminals and **grows with terminal height**, so big monitors get a huge mug (`--max-scale X` caps it, `0` removes the cap).
-On very big terminals (art area >= 110 x 52 cells) there is a 30 % chance per session that the **water tank** appears instead. Rules live in `panels/scene.py` (`DEFAULT_EGGS`); `--no-eggs` turns them off.
+On huge terminals (art area >= 160 x 64 cells) there is a 15 % chance per session that the mug turns into the **water tank** easter egg. Eggs are art-specific: the water tank only replaces the mug (never Pac-Man, Comet, etc.); rules live in `panels/scene.py` (`DEFAULT_EGGS`, with an optional `art=` scope); `--no-eggs` turns them off.
 
 ## Write your own scene (about 15 lines)
 

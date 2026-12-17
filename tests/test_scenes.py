@@ -77,6 +77,53 @@ def test_easter_egg_triggers_by_size_and_roll():
     assert ScenePanel("mug", eggs=False, force_egg="water-tank").preferred_size(Size(60, 30)).columns > 0
 
 
+def test_default_easter_egg_is_rarer_and_only_for_the_mug():
+    panel = ScenePanel("mug", eggs=True, seed=1)          # roll 0.134 < 0.15
+    panel.preferred_size(Size(120, 55))                   # old threshold (110x52) must no longer trigger
+    assert panel.active == "mug"
+    panel.preferred_size(Size(170, 66))                   # new, much bigger threshold triggers
+    assert panel.active == "water-tank"
+
+    @register_scene("test-plain-art")
+    class Plain(Scene):
+        width = height = 10.0
+
+        def __init__(self, seed=None):
+            pass
+
+        def draw(self, cv, tick):
+            pass
+
+    other = ScenePanel("test-plain-art", eggs=True, seed=1)
+    other.preferred_size(Size(300, 120))
+    assert other.active == "test-plain-art"              # water tank belongs to mug art only
+
+
+def test_egg_rules_can_be_scoped_to_one_art():
+    rule = EggRule(100, 50, "water-tank", 1.0, art="mug")
+
+    @register_scene("test-other-art")
+    class Other(Scene):
+        width = height = 10.0
+
+        def __init__(self, seed=None):
+            pass
+
+        def draw(self, cv, tick):
+            pass
+
+    mug = ScenePanel("mug", eggs=[rule])
+    mug.preferred_size(Size(150, 60))
+    assert mug.active == "water-tank"
+    other = ScenePanel("test-other-art", eggs=[rule])
+    other.preferred_size(Size(150, 60))
+    assert other.active == "test-other-art"
+    # rules without an art still work for every scene (backwards compatible)
+    any_art = ScenePanel("test-other-art", eggs=[EggRule(100, 50, "water-tank", 1.0)])
+    any_art.preferred_size(Size(150, 60))
+    assert any_art.active == "water-tank"
+
+
 def test_tank_animates_drips():
     scene = make_scene("water-tank", seed=1)
     for t in range(1, 80):

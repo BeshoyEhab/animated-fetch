@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 
 try:  # optional dependency; the fallback below is intentionally small
     from wcwidth import wcwidth as _wcwidth
@@ -34,6 +35,7 @@ SGR_RE = re.compile(r"\x1b\[[0-9;:]*m")
 RESET = "\x1b[0m"
 
 
+@lru_cache(maxsize=4096)
 def _char_width(char: str) -> int:
     if _wcwidth is not None:
         width = _wcwidth(char)
@@ -53,6 +55,7 @@ def strip_sgr(text: str) -> str:
     return strip_ansi(text)
 
 
+@lru_cache(maxsize=4096)
 def visible_width(text: str) -> int:
     """Return the number of terminal cells occupied by *text*."""
     plain = strip_ansi(text)

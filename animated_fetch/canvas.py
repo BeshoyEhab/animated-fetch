@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from typing import Callable, Union
 
-from .color import RGB, lerp, nearest, sgr
+from .color import RGB, lerp, nearest, sgr, sgr_update
 
 ERASE = object()  # fill value that clears pixels instead of painting them
 Fill = Union[RGB, Callable[[float, float], object], object]
@@ -180,7 +180,8 @@ def blit(rows: list[list[RGB | None]], bmp: Bitmap, x: float, y: float, w: float
 
 def _halfblock_row(pairs, quant, mode: str) -> str:
     line: list[str] = []
-    prev: tuple | None = None
+    prev_fg: RGB | None = None
+    prev_bg: RGB | None = None
     for t, b in pairs:
         t, b = quant(t), quant(b)
         if t is None and b is None:
@@ -193,9 +194,9 @@ def _halfblock_row(pairs, quant, mode: str) -> str:
             fg, bg, ch = t, None, "▀"
         else:
             fg, bg, ch = t, b, "▀"
-        if (fg, bg) != prev:
-            line.append(sgr(fg, bg, mode))
-            prev = (fg, bg)
+        if fg != prev_fg or bg != prev_bg:
+            line.append(sgr_update(fg, bg, mode, prev_fg, prev_bg))
+            prev_fg, prev_bg = fg, bg
         line.append(ch)
     return "".join(line) + "\x1b[0m"
 

@@ -42,6 +42,8 @@ class TerminalSession:
         self._old_term = None
         self._active = False
         self._old_handlers: dict[int, object] = {}
+        self._last_lines: list[str] | None = None
+        self._last_height = 0
 
     def __enter__(self) -> "TerminalSession":
         if self.interactive and self.fd is not None:
@@ -94,6 +96,8 @@ class TerminalSession:
         self._old_handlers.clear()
 
     def reserve(self, height: int) -> None:
+        self._last_lines = None
+        self._last_height = 0
         if not self.interactive:
             return
         self.output.write("\n" * max(0, height))
@@ -106,10 +110,37 @@ class TerminalSession:
                 self.output.write("\n".join(clean) + "\n")
                 self.output.flush()
             return
-        self.output.write(_frame_buffer(lines, height))
+        rows = [lines[i] if i < len(lines) else "" for i in range(height)]
+        prev = self._last_lines
+        if prev is None or self._last_height != height:
+            buf = _frame_buffer(lines, height)
+        else:
+            changed = [i for i in range(height) if rows[i] != prev[i]]
+            if not changed:
+                return
+            if len(changed) * 2 > height:
+                buf = _frame_buffer(lines, height)
+            else:
+                parts = [f"\x1b[{height}A"]
+                cur = 0
+                for i in changed:
+                    if i != cur:
+                        parts.append(f"\x1b[{i - cur}B")
+                    parts.append("\r")
+                    parts.append(rows[i])
+                    parts.append("\x1b[K")
+                    cur = i
+                if height - cur:
+                    parts.append(f"\x1b[{height - cur}B")
+                parts.append("\r")
+                buf = "".join(parts)
+        self._last_lines, self._last_height = rows, height
+        self.output.write(buf)
         self.output.flush()
 
     def clear(self, height: int) -> None:
+        self._last_lines = None
+        self._last_height = 0
         if not self.interactive:
             return
         self.output.write(CLEAR_SCREEN + "\n" * max(0, height))

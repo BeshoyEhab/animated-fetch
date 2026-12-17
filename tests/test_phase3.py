@@ -249,3 +249,62 @@ def test_video_resize_is_debounced(tmp_path, monkeypatch):
     now[0] += 0.25
     panel.render(Size(24, 8), RenderContext(0, 0.0, 10))
     assert starts == [(24, 12)]
+
+
+def test_visible_width_is_cached():
+    from animated_fetch import frame
+
+    frame.visible_width.cache_clear()
+    text = "\x1b[31mhello 世界\x1b[0m"
+    a = frame.visible_width(text)
+    b = frame.visible_width(text)
+    assert a == b == 10
+    info = frame.visible_width.cache_info()
+    assert info.hits >= 1 and info.misses == 1
+
+
+def test_interactive_draw_diffs_changed_lines_only():
+    from animated_fetch.session import TerminalSession
+
+    output = io.StringIO()
+    session = TerminalSession(io.StringIO(), output)
+    session.interactive = True
+    session.draw(["same", "old", "tail"], 3)
+    output.seek(0)
+    output.truncate(0)
+    session.draw(["same", "new", "tail"], 3)
+    diff = output.getvalue()
+    assert "new" in diff
+    assert "same" not in diff and "tail" not in diff
+    # no changes at all -> nothing written
+    output.seek(0)
+    output.truncate(0)
+    session.draw(["same", "new", "tail"], 3)
+    assert output.getvalue() == ""
+
+
+def test_interactive_draw_resets_after_clear_and_resize():
+    from animated_fetch.session import TerminalSession
+
+    output = io.StringIO()
+    session = TerminalSession(io.StringIO(), output)
+    session.interactive = True
+    session.draw(["a", "b"], 2)
+    session.clear(2)
+    output.seek(0)
+    output.truncate(0)
+    session.draw(["a", "b"], 2)
+    assert "a" in output.getvalue() and "b" in output.getvalue()
+
+
+def test_halfblock_sgr_only_emits_changed_attributes():
+    from animated_fetch.canvas import render_halfblocks
+    from animated_fetch.frame import strip_ansi
+
+    rows = [[(255, 0, 0)] * 3, [(0, 255, 0), (0, 0, 255), (0, 0, 255)]]
+    line = render_halfblocks(rows, "truecolor")[0]
+    # foreground red is set once for all three cells, only background changes
+    assert line.count("38;2;255;0;0") == 1
+    assert "\x1b[0m" not in line[:-4]
+    assert strip_ansi(line) == "▀▀▀"
+    assert line.count("\x1b[") <= 4

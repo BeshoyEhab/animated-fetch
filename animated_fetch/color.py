@@ -40,6 +40,27 @@ def detect_mode(requested: str = "auto") -> str:
     return "truecolor" if os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit") else "256"
 
 
+def sgr_update(fg: RGB | None, bg: RGB | None, mode: str,
+               prev_fg: RGB | None, prev_bg: RGB | None) -> str:
+    """Emit only the SGR colour changes needed to go from the previous cell."""
+    params: list[str] = []
+    if fg != prev_fg:
+        if fg is None:
+            params.append("39")
+        elif mode == "truecolor":
+            params.append(f"38;2;{fg[0]};{fg[1]};{fg[2]}")
+        else:
+            params.append(f"38;5;{nearest(fg)}")
+    if bg != prev_bg:
+        if bg is None:
+            params.append("49")
+        elif mode == "truecolor":
+            params.append(f"48;2;{bg[0]};{bg[1]};{bg[2]}")
+        else:
+            params.append(f"48;5;{nearest(bg)}")
+    return f"\x1b[{';'.join(params)}m" if params else ""
+
+
 def sgr(fg: RGB | None, bg: RGB | None, mode: str) -> str:
     code = "\x1b[0m"
     if mode == "truecolor":

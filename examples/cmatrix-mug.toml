@@ -1,0 +1,27 @@
+# cmatrix + the mug: mug, matrix rain, and system info side by side.
+fps = 10
+gap = 3
+
+[panels.mug]
+type = "scene"
+scene = "mug"
+view = "side"
+logo = "python"
+
+[panels.matrix]
+type = "command"
+argv = ["cmatrix", "-b", "-u", "1"]
+interval = 0.2
+timeout = 0
+
+[panels.info]
+type = "info"
+
+[layout]
+type = "columns"
+ratios = [1.0, 1.4, 1.1]
+children = [
+  { panel = "mug" },
+  { panel = "matrix" },
+  { panel = "info" },
+]

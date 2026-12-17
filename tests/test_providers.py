@@ -124,3 +124,47 @@ def test_sanitize_text_strips_cursor_and_cr():
 class SimpleNamespace:
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
+
+
+def test_command_panel_streams_lines_while_command_runs():
+    from animated_fetch.frame import Size, strip_ansi
+    from animated_fetch.panels.base import RenderContext
+    from animated_fetch.panels.command import CommandPanel
+
+    code = "import time; print('first', flush=True); time.sleep(0.5); print('second', flush=True); time.sleep(2)"
+    panel = CommandPanel([sys.executable, "-c", code], interval=0.1, timeout=0)
+    try:
+        panel.start()
+        frame0 = panel.render(Size(30, 5), RenderContext(0, 0, 10))
+        text0 = "\n".join(strip_ansi(l) for l in frame0.lines)
+        assert "first" in text0
+        import time
+        deadline = time.monotonic() + 2.0
+        seen = text0
+        while time.monotonic() < deadline and "second" not in seen:
+            time.sleep(0.05)
+            frame = panel.render(Size(30, 5), RenderContext(1, 0.1, 10))
+            seen = "\n".join(strip_ansi(l) for l in frame.lines)
+        assert "second" in seen
+    finally:
+        panel.stop()
+
+
+def test_command_panel_renders_cursor_addressed_screen():
+    from animated_fetch.frame import Size, strip_ansi
+    from animated_fetch.panels.base import RenderContext
+    from animated_fetch.panels.command import CommandPanel
+
+    code = (
+        "import sys, time; sys.stdout.write('\\x1b[2J\\x1b[1;1Hhello\\x1b[2;3Hworld\\x1b[32m\\x1b[1;1H\x1b[32mhi\\x1b[0m'); "
+        "sys.stdout.flush(); time.sleep(2)"
+    )
+    panel = CommandPanel([sys.executable, "-c", code], interval=0.1, timeout=0)
+    try:
+        panel.start()
+        frame = panel.render(Size(20, 4), RenderContext(0, 0, 10))
+        rows = [strip_ansi(l) for l in frame.lines]
+        assert "hi" in rows[0]
+        assert "world" in rows[1]
+    finally:
+        panel.stop()

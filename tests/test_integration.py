@@ -17,6 +17,11 @@ def test_example_configs_parse_and_use_expected_panels():
     dashboard = from_dict(load_file(str(root / "dashboard.toml")))
     assert set(dashboard.panels) == {"art", "code", "info"}
     assert dashboard.layout and dashboard.layout["type"] == "columns"
+    cmatrix = from_dict(load_file(str(root / "cmatrix.toml")))
+    assert cmatrix.panels["art"]["argv"][0] == "cmatrix"
+    combo = from_dict(load_file(str(root / "cmatrix-mug.toml")))
+    assert set(combo.panels) == {"mug", "matrix", "info"}
+    assert combo.layout and combo.layout["type"] == "columns"
 
 
 def test_dashboard_config_renders_three_panels(capsys, tmp_path, monkeypatch):

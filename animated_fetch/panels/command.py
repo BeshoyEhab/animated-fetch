@@ -1,46 +1,376 @@
+"""Live output of a command as a panel.
+
+Commands stream into a tiny in-memory ANSI screen, so both line-oriented tools
+(`tail -f`, `fortune` in a loop) and full-screen cursor-addressed programs such as
+`cmatrix` render as a stable snapshot of their current screen.
+"""
+
 from __future__ import annotations
 
+import codecs
+import os
+import re
+import select
 import subprocess
 import threading
+import time
 
-from ..frame import Frame, Size, sanitize_text, text_frame, visible_width
+from ..frame import Frame, Size, strip_ansi, text_frame, visible_width
 from .base import RenderContext
+
+_CSI_RE = re.compile(r"\x1b\[([0-9;?]*)([A-Za-z])")
+_DEFAULT_STYLE = (False, None, None)
+
+
+class _Screen:
+    """Minimal ANSI screen: printable text, cursor positioning and basic SGR colors."""
+
+    def __init__(self, rows: int, cols: int) -> None:
+        self.rows, self.cols = max(1, rows), max(1, cols)
+        self.grid = [self._blank_row() for _ in range(self.rows)]
+        self.row = self.col = 0
+        self.style = _DEFAULT_STYLE
+        self.fullscreen = False
+        self._pending = ""
+
+    def _blank_row(self) -> list[tuple[str, tuple]]:
+        return [(" ", _DEFAULT_STYLE)] * self.cols
+
+    def clear(self) -> None:
+        self.grid = [self._blank_row() for _ in range(self.rows)]
+        self.row = self.col = 0
+
+    def has_content(self) -> bool:
+        return any(char != " " for row in self.grid for char, _ in row)
+
+    def _scroll(self) -> None:
+        self.grid.pop(0)
+        self.grid.append(self._blank_row())
+
+    def _newline(self) -> None:
+        self.row += 1
+        self.col = 0
+        if self.row >= self.rows:
+            self.row = self.rows - 1
+            self._scroll()
+
+    def _sgr(self, params: str) -> None:
+        bold, fg, bg = self.style
+        nums = [int(p) if p.isdigit() else 0 for p in params.split(";")] if params else [0]
+        k = 0
+        while k < len(nums):
+            p = nums[k]
+            if p == 0:
+                bold, fg, bg = False, None, None
+            elif p == 1:
+                bold = True
+            elif p == 22:
+                bold = False
+            elif 30 <= p <= 37 or 90 <= p <= 97:
+                fg = str(p)
+            elif p == 39:
+                fg = None
+            elif 40 <= p <= 47 or 100 <= p <= 107:
+                bg = str(p)
+            elif p == 49:
+                bg = None
+            elif p in (38, 48) and k + 1 < len(nums):
+                target_fg = p == 38
+                if nums[k + 1] == 5 and k + 2 < len(nums):
+                    code = f"{p};5;{nums[k + 2]}"
+                    if target_fg:
+                        fg = code
+                    else:
+                        bg = code
+                    k += 2
+                elif nums[k + 1] == 2 and k + 4 < len(nums):
+                    code = f"{p};2;{nums[k + 2]};{nums[k + 3]};{nums[k + 4]}"
+                    if target_fg:
+                        fg = code
+                    else:
+                        bg = code
+                    k += 4
+            k += 1
+        self.style = (bold, fg, bg)
+
+    def _csi(self, params: str, final: str) -> None:
+        private = params.startswith("?")
+        nums = [int(p) if p.isdigit() else 0 for p in params.lstrip("?").split(";")] if params.lstrip("?") else []
+        first = nums[0] if nums and nums[0] else 1
+        second = nums[1] if len(nums) > 1 and nums[1] else 1
+        if final in ("h", "l") and params.lstrip("?") == "1049":
+            self.fullscreen = True
+        if final in ("H", "f"):
+            self.row, self.col = first - 1, second - 1
+        elif final == "d":
+            self.row = first - 1
+        elif final == "G":
+            self.col = first - 1
+        elif final == "A":
+            self.row = max(0, self.row - first)
+        elif final == "B":
+            self.row = min(self.rows - 1, self.row + first)
+        elif final == "C":
+            self.col = min(self.cols - 1, self.col + first)
+        elif final == "D":
+            self.col = max(0, self.col - first)
+        elif final == "J":
+            mode = nums[0] if nums else 0
+            if mode == 2 or mode == 3:
+                self.clear()
+                self.fullscreen = True
+            elif mode == 0:
+                for x in range(max(0, self.col), self.cols):
+                    if 0 <= self.row < self.rows:
+                        self.grid[self.row][x] = (" ", _DEFAULT_STYLE)
+                for y in range(self.row + 1, self.rows):
+                    self.grid[y] = self._blank_row()
+        elif final == "K":
+            mode = nums[0] if nums else 0
+            if 0 <= self.row < self.rows:
+                if mode == 0:
+                    span = range(max(0, self.col), self.cols)
+                elif mode == 1:
+                    span = range(0, min(self.cols, self.col + 1))
+                else:
+                    span = range(self.cols)
+                for x in span:
+                    self.grid[self.row][x] = (" ", _DEFAULT_STYLE)
+        elif final == "m" and not private:
+            self._sgr(params)
+        self.row = max(0, min(self.rows - 1, self.row))
+        self.col = max(0, min(self.cols - 1, self.col))
+
+    def feed(self, text: str) -> None:
+        data = self._pending + text
+        self._pending = ""
+        i, n = 0, len(data)
+        while i < n:
+            ch = data[i]
+            if ch == "\x1b":
+                if i + 1 >= n:
+                    self._pending = data[i:]
+                    return
+                if data[i + 1] == "[":
+                    m = _CSI_RE.match(data, i)
+                    if m is None:
+                        self._pending = data[i:]
+                        return
+                    self._csi(m.group(1), m.group(2))
+                    i = m.end()
+                    continue
+                if data[i + 1] in "()":
+                    if i + 2 >= n:
+                        self._pending = data[i:]
+                        return
+                    i += 3
+                    continue
+                i += 2
+                continue
+            if ch == "\n":
+                self._newline()
+            elif ch == "\r":
+                self.col = 0
+            elif ch == "\b":
+                self.col = max(0, self.col - 1)
+            elif ch == "\t":
+                self.col = min(self.cols - 1, (self.col // 8 + 1) * 8)
+            elif ch >= " " and 0 <= self.row < self.rows and 0 <= self.col < self.cols:
+                self.grid[self.row][self.col] = (ch, self.style)
+                self.col += 1
+                if self.col >= self.cols:
+                    self._newline()
+            i += 1
+
+    @staticmethod
+    def _prefix(style: tuple) -> str:
+        bold, fg, bg = style
+        if not bold and fg is None and bg is None:
+            return "\x1b[0m"
+        parts = ["0"]
+        if bold:
+            parts.append("1")
+        if fg:
+            parts.append(fg)
+        if bg:
+            parts.append(bg)
+        return "\x1b[" + ";".join(parts) + "m"
+
+    def lines(self) -> list[str]:
+        out: list[str] = []
+        for row in self.grid:
+            cells = list(row)
+            while cells and cells[-1] == (" ", _DEFAULT_STYLE):
+                cells.pop()
+            parts: list[str] = []
+            current = _DEFAULT_STYLE
+            for char, style in cells:
+                if style != current:
+                    parts.append(self._prefix(style))
+                    current = style
+                parts.append(char)
+            if current != _DEFAULT_STYLE:
+                parts.append("\x1b[0m")
+            out.append("".join(parts))
+        return out
 
 
 class CommandPanel:
-    """Live output of a command, refreshed in a background thread (never blocks drawing)."""
+    """Live output of a command, streamed in a background thread (never blocks drawing)."""
 
     def __init__(self, argv: list[str] | str, interval: float = 2.0, timeout: float = 5.0,
                  valign: str = "top") -> None:
         self.argv = argv.split() if isinstance(argv, str) else list(argv)
         self.interval, self.timeout, self.valign = interval, timeout, valign
-        self.lines: list[str] = []
+        self._lock = threading.Lock()
+        self._screen = _Screen(24, 80)
         self._stop = threading.Event()
+        self._restart = threading.Event()
+        self._painted = threading.Event()
         self._thread: threading.Thread | None = None
+        self._proc: subprocess.Popen | None = None
+
+    def _sleep(self, seconds: float) -> None:
+        end = time.monotonic() + max(0.0, seconds)
+        while time.monotonic() < end and not self._stop.is_set() and not self._restart.is_set():
+            self._stop.wait(min(0.05, max(0.0, end - time.monotonic())))
 
     def _run(self) -> None:
         while not self._stop.is_set():
+            if self._restart.is_set():
+                self._restart.clear()
+            with self._lock:
+                screen = self._screen
+                rows, cols = screen.rows, screen.cols
+                screen.clear()
+            env = dict(os.environ)
+            env.setdefault("TERM", "xterm")
+            env["COLUMNS"], env["LINES"] = str(cols), str(rows)
             try:
-                out = subprocess.run(self.argv, capture_output=True, text=True, timeout=self.timeout).stdout
-                self.lines = [sanitize_text(l).rstrip() for l in out.splitlines()]
+                proc = subprocess.Popen(
+                    self.argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                    env=env, bufsize=0,
+                )
             except Exception as exc:
-                self.lines = [f"(command failed: {type(exc).__name__})"]
-            self._stop.wait(self.interval)
+                with self._lock:
+                    screen.feed(f"(command failed: {type(exc).__name__})\n")
+                self._painted.set()
+                self._sleep(self.interval)
+                continue
+            self._proc = proc
+            fd = proc.stdout.fileno()
+            decoder = codecs.getincrementaldecoder("utf-8")("replace")
+            started = time.monotonic()
+            while not self._stop.is_set() and not self._restart.is_set():
+                if self.timeout and time.monotonic() - started > self.timeout:
+                    proc.kill()
+                    break
+                try:
+                    ready, _, _ = select.select([fd], [], [], 0.05)
+                except (OSError, ValueError):
+                    break
+                if not ready:
+                    continue
+                try:
+                    chunk = os.read(fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                text = decoder.decode(chunk)
+                if not text:
+                    continue
+                with self._lock:
+                    screen.feed(text)
+                    if screen.has_content():
+                        self._painted.set()
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+            self._proc = None
+            if self._stop.is_set():
+                break
+            if self._restart.is_set():
+                continue
+            self._sleep(self.interval)
+
+    def _wait_for_content(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and not self._stop.is_set():
+            with self._lock:
+                screen = self._screen
+                fullscreen = screen.fullscreen
+                rows = screen.rows
+                lines = screen.lines() if fullscreen else []
+            if fullscreen:
+                painted = sum(1 for line in lines if strip_ansi(line).strip())
+                if painted >= max(2, rows // 2):
+                    return
+            elif self._painted.is_set():
+                return
+            self._stop.wait(0.02)
 
     def start(self) -> None:
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True)
             self._thread.start()
-            self._thread.join(0.3)  # usually enough for fast commands, so frame 1 is not empty
+            self._wait_for_content(0.4)  # wait for a fast command's first snapshot
 
     def stop(self) -> None:
         self._stop.set()
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+
+    def _set_size(self, rows: int, cols: int) -> bool:
+        rows, cols = max(1, rows), max(1, cols)
+        with self._lock:
+            if (self._screen.rows, self._screen.cols) == (rows, cols):
+                return False
+            self._screen = _Screen(rows, cols)
+        self._painted.clear()
+        self._restart.set()
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        return True
 
     def preferred_size(self, available: Size) -> Size:
         self.start()
-        return Size(min(available.columns, max((visible_width(l) for l in self.lines), default=0)),
-                    min(available.rows, len(self.lines)))
+        with self._lock:
+            screen = self._screen
+            fullscreen = screen.fullscreen
+            screen_rows, screen_cols = screen.rows, screen.cols
+            lines = screen.lines()
+        if fullscreen:
+            return Size(min(available.columns, screen_cols), min(available.rows, screen_rows))
+        plain = [strip_ansi(line) for line in lines]
+        content_rows = [i for i, line in enumerate(plain) if line.strip()]
+        if not content_rows:
+            return Size(min(available.columns, 80), min(available.rows, 24))
+        height = content_rows[-1] + 1
+        width = max(visible_width(lines[i]) for i in content_rows)
+        return Size(min(available.columns, max(1, width)), min(available.rows, height))
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
         self.start()
-        return text_frame(self.lines, size.columns, size.rows, self.valign)
+        if self._set_size(size.rows, size.columns):
+            self._wait_for_content(0.5)
+        with self._lock:
+            lines = self._screen.lines()
+        return text_frame(lines, size.columns, size.rows, self.valign)

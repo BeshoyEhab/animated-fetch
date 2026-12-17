@@ -28,7 +28,9 @@ animated-fetch --art mug -o logo=none -o steam=false    # bare mug
 animated-fetch --art mug -o logo=rust                   # any registered logo
 animated-fetch --art ~/loop.gif                         # any GIF / PNG / JPG
 animated-fetch --art ~/clip.mp4                         # video (ffmpeg)
-animated-fetch --art 'cmd:cmatrix -b'                   # a command's live output
+animated-fetch --art 'cmd:cmatrix -b'                   # a command's live output (cmatrix!)
+animated-fetch --config examples/cmatrix.toml           # cmatrix beside system info
+animated-fetch --config examples/cmatrix-mug.toml       # mug + cmatrix + system info
 animated-fetch --info 'echo hello'                      # custom info text
 animated-fetch --egg water-tank --max-scale 0           # force the easter egg / unlimited zoom
 animated-fetch --once                                   # draw one frame and exit
@@ -128,7 +130,10 @@ end_line = 40
 refresh = 1.0           # reload when the file's mtime changes
 ```
 
-Ready-to-edit configs live in `examples/` (`image.toml`, `command.toml`, `dashboard.toml`).
+Ready-to-edit configs live in `examples/` (`image.toml`, `command.toml`, `cmatrix.toml`,
+`cmatrix-mug.toml`, `dashboard.toml`). Streamed commands render into a small ANSI screen, so
+full-screen tools like `cmatrix` keep their colors and cursor layout; use `timeout = 0` to let a
+never-ending command run until you quit.
 Dashboards: add more panels and a `[layout]` tree (`rows` / `columns` / `panel`, see `layout.py`).
 
 ## Layout of the code

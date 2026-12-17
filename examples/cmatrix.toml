@@ -1,0 +1,12 @@
+# cmatrix alone: the matrix rain is the art panel, system info sits beside it.
+fps = 10
+gap = 3
+
+[panels.art]
+type = "command"
+argv = ["cmatrix", "-b", "-u", "1"]
+interval = 0.2
+timeout = 0
+
+[panels.info]
+type = "info"

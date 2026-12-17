@@ -10,17 +10,26 @@ import shutil
 import sys
 
 from . import __version__
-from .app import App
-from .config import AppConfig, find_config, from_dict, load_file
-from .panels.factory import build_panel
-from .panels.scene import EggRule
-from .providers.base import ProviderChain
-from .providers.builtin import BuiltinProvider
-from .providers.command import CommandProvider
-from .providers.fastfetch import FastfetchProvider
-from .providers.neofetch import NeofetchProvider
 
 MEDIA_EXT = (".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
+
+
+def __getattr__(name: str):
+    """Lazily expose heavy symbols for backwards compatibility (and test monkeypatching).
+
+    Importing :mod:`animated_fetch.cli` must stay cheap for shell-prompt startup;
+    the app, config, panels and providers are only loaded when a normal run needs them.
+    """
+    if name == "App":
+        from .app import App
+        globals()[name] = App
+        return App
+    if name in ("AppConfig", "find_config", "from_dict", "load_file"):
+        from . import config
+        value = getattr(config, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(name)
 
 
 def coerce(value: str):
@@ -46,7 +55,13 @@ def art_spec(spec: str, opts: dict) -> dict:
     raise ValueError(f"--art {spec!r}: not a scene name, media file or cmd:...  (try --list)")
 
 
-def build_chain(cfg: AppConfig, info_cmd: str | None) -> ProviderChain:
+def build_chain(cfg, info_cmd: str | None) -> "ProviderChain":
+    from .providers.base import ProviderChain
+    from .providers.builtin import BuiltinProvider
+    from .providers.command import CommandProvider
+    from .providers.fastfetch import FastfetchProvider
+    from .providers.neofetch import NeofetchProvider
+
     if info_cmd:
         return ProviderChain([CommandProvider("custom", shlex.split(info_cmd)), BuiltinProvider()])
     table = {"fastfetch": lambda: FastfetchProvider(cfg.fastfetch_config), "neofetch": NeofetchProvider,
@@ -81,6 +96,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def doctor(args: argparse.Namespace) -> int:
     """Print a short diagnostic report without starting the animation."""
+    from .config import find_config, load_file
     try:
         path = find_config(args.config)
         if path is not None:
@@ -133,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         key, value = item.split("=", 1)
         opts[key] = coerce(value)
     try:
+        from .config import from_dict, load_file
+        from .panels.factory import build_panel
         cfg = from_dict(load_file(args.config))
         for key in ("fps", "gap", "color"):
             if getattr(args, key) is not None:
@@ -157,8 +175,11 @@ def main(argv: list[str] | None = None) -> int:
         chain = build_chain(cfg, args.info)
         panels = {name: build_panel(spec, chain, cfg.color) for name, spec in cfg.panels.items()}
         no_color = bool(args.no_color or os.environ.get("NO_COLOR"))
-        app = App(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors,
-                  no_color=no_color)
+        app_cls = globals().get("App")
+        if app_cls is None:
+            from .app import App as app_cls
+        app = app_cls(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors,
+                      no_color=no_color)
     except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
         print(f"animated-fetch: {exc}", file=sys.stderr)
         return 2

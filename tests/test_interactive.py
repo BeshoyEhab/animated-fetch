@@ -199,3 +199,96 @@ def test_interactive_loop_draws_help_and_pause_until_quit(monkeypatch, tmp_path)
     assert list(tmp_path.glob("animated-fetch-*.ansi"))
     assert art.started == 1 and info.started == 1
     assert art.stopped == 1 and info.stopped == 1
+
+
+def test_next_scene_round_trip_restores_configured_options(monkeypatch):
+    @register_scene("test-opt-other")
+    class Other(Scene):
+        width, height = 10.0, 6.0
+
+        def reset(self):
+            pass
+
+        def draw(self, cv, tick):
+            cv.rect(0, 0, self.width, self.height, BLUE)
+
+    monkeypatch.setattr(scene_panel_mod, "available_scenes", lambda: ["mug", "test-opt-other"])
+    panel = ScenePanel("mug", eggs=False, max_scale=None, color="truecolor", view="top")
+    size = Size(20, 8)
+    panel.build_canvas(size, 0.0)
+    assert panel.scene.view == "top"
+    assert panel.next_scene() == "test-opt-other"
+    assert panel.next_scene() == "mug"
+    assert panel.opts.get("view") == "top"
+    panel.build_canvas(size, 1.0)
+    assert panel.scene.view == "top"
+
+
+def test_cycling_from_a_forced_egg_stays_on_the_chosen_scene_after_resize(monkeypatch):
+    monkeypatch.setattr(scene_panel_mod, "available_scenes",
+                        lambda: ["test-fade-base", "test-fade-egg"])
+    panel = ScenePanel("test-fade-base", eggs=False, force_egg="test-fade-egg",
+                       max_scale=None, color="truecolor")
+    panel.preferred_size(Size(10, 3))
+    assert panel.active == "test-fade-egg"
+    panel.next_scene()
+    assert panel.active == "test-fade-base"
+    panel.preferred_size(Size(20, 6))
+    assert panel.active == "test-fade-base"
+
+
+def test_scene_cycle_failure_leaves_the_current_scene_and_options_untouched(monkeypatch):
+    monkeypatch.setattr(scene_panel_mod, "available_scenes", lambda: ["mug", "definitely-missing"])
+    panel = ScenePanel("mug", eggs=False, max_scale=None, color="truecolor", view="top")
+    panel.build_canvas(Size(10, 3), 0.0)
+    with pytest.raises(ValueError):
+        panel.next_scene()
+    assert panel.active == "mug" and panel.name == "mug" and panel.opts["view"] == "top"
+    assert panel.scene.view == "top"
+
+
+def test_screenshot_failure_is_reported_instead_of_crashing():
+    app, _, _ = make_app()
+
+    def boom(lines=None):
+        raise PermissionError("read-only directory")
+
+    app.save_screenshot = boom
+    assert app.handle_key("s", ["...."]) is True
+    text = "".join(app.decorate(["...."], 80, now=0.0)).lower()
+    assert "failed" in text and "read-only" in text
+
+
+def test_scene_switch_failure_is_reported_instead_of_crashing():
+    class BoomPanel(StubPanel):
+        def next_scene(self):
+            raise ValueError("broken plugin")
+
+    boom = BoomPanel()
+    app, _, _ = make_app(art=boom)
+    assert app.handle_key("n") is True
+    assert app.status_message and "broken plugin" in app.status_message
+
+
+def test_escape_sequence_leftovers_are_flushed_when_the_session_exits():
+    import os
+    import pty
+    import select
+
+    master, slave = pty.openpty()
+    try:
+        inp = os.fdopen(os.dup(slave), "r", buffering=1)
+        out = os.fdopen(os.dup(slave), "w", buffering=1)
+        try:
+            session = TerminalSession(inp, out)
+            with session:
+                os.write(master, b"\x1b[A")
+                assert session.read_key(1.0) == "\x1b"
+            ready, _, _ = select.select([inp], [], [], 0.05)
+            assert not ready, "unconsumed escape sequence bytes leaked to the shell"
+        finally:
+            inp.close()
+            out.close()
+    finally:
+        os.close(master)
+        os.close(slave)

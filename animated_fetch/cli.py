@@ -221,10 +221,10 @@ def main(argv: list[str] | None = None) -> int:
         opts[key] = coerce(value)
     panel_overrides: dict[str, dict] = {}
     for item in args.panel:
-        if "." not in item or "=" not in item:
+        panel_name, dot, assignment = item.partition(".")
+        if not dot or "=" not in assignment:
             print(f"animated-fetch: --panel expects PANEL.KEY=VALUE, got {item!r}", file=sys.stderr)
             return 2
-        panel_name, assignment = item.split(".", 1)
         key, value = assignment.split("=", 1)
         if not panel_name or not key:
             print(f"animated-fetch: --panel expects PANEL.KEY=VALUE, got {item!r}", file=sys.stderr)

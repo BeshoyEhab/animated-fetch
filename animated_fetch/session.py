@@ -83,6 +83,11 @@ class TerminalSession:
                 import termios
 
                 termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_term)
+                try:
+                    # discard leftover escape/type-ahead bytes so they never hit the shell
+                    termios.tcflush(self.fd, termios.TCIFLUSH)
+                except termios.error:
+                    pass
             self.output.write(SHOW_CURSOR)
             self.output.flush()
 

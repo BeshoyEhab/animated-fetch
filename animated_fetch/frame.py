@@ -142,18 +142,24 @@ def _wrap_line(line: str, width: int) -> list[str]:
     n = len(chars)
     spans: list[tuple[int, int]] = []
     start = 0
+    first_span = True
     while start < n:
-        while start < n and chars[start] == " ":
-            start += 1
+        if not first_span:
+            while start < n and chars[start] == " ":
+                start += 1
         if start >= n:
             break
         w, end, last_space = 0, start, -1
+        seen_nonspace = False
         while end < n:
             if end > start and w + widths[end] > width:
                 break
             w += widths[end]
             if chars[end] == " ":
-                last_space = end
+                if seen_nonspace:
+                    last_space = end
+            else:
+                seen_nonspace = True
             end += 1
         if end >= n:
             line_end = n
@@ -169,6 +175,7 @@ def _wrap_line(line: str, width: int) -> list[str]:
                 end = start + 1
             spans.append((start, end))
             start = end
+        first_span = False
 
     def style_before(upto: int) -> str:
         state = ""

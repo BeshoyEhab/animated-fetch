@@ -147,10 +147,20 @@ class App:
         if k in ("n", "N"):
             panel = self._scene_panel()
             if panel is not None:
-                self._set_status(f"scene: {panel.next_scene()}")
+                try:
+                    name = panel.next_scene()
+                except Exception as exc:
+                    self._set_status(f"scene switch failed: {exc}")
+                else:
+                    self._set_status(f"scene: {name}")
             return True
         if k in ("s", "S"):
-            self._set_status(f"saved {self.save_screenshot(lines)}")
+            try:
+                saved = self.save_screenshot(lines)
+            except OSError as exc:
+                self._set_status(f"screenshot failed: {exc}")
+            else:
+                self._set_status(f"saved {saved}")
             return True
         return False
 

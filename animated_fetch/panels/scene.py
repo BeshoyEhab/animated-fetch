@@ -40,6 +40,8 @@ class ScenePanel:
                  logo: object = _UNSET, **opts) -> None:
         self.name = scene
         self.opts = opts
+        self._base_name = scene
+        self._base_opts = dict(opts)
         self.logo_opt = logo
         self.logo = None if logo is _UNSET else resolve_logo(logo)
         self._watermark = None
@@ -60,6 +62,7 @@ class ScenePanel:
         self._fade_watermark = None
         self._fade_tick = 0
         self._fade_start: float | None = None
+        self._clock_start: float | None = 0.0
         self.focus_row = 0
         self._cap_rows = 0
 
@@ -107,16 +110,25 @@ class ScenePanel:
         self._fade_start = None
 
     def _activate(self, wanted: str) -> None:
+        old_scene, old_watermark, old_tick = self.scene, self._watermark, self.internal_tick
+        try:
+            new_scene = self._create_scene(wanted)
+            new_watermark = self._watermark
+        except Exception:
+            self._watermark = old_watermark
+            raise
         if self._has_rendered:
-            self._fade_scene = self.scene
-            self._fade_watermark = self._watermark
-            self._fade_tick = self.internal_tick
+            self._fade_scene = old_scene
+            self._fade_watermark = old_watermark
+            self._fade_tick = old_tick
             self._fade_start = None
         else:
             self._clear_fade()
         self.active = wanted
-        self.scene = self._create_scene(wanted)
+        self.scene = new_scene
+        self._watermark = new_watermark
         self.internal_tick = 0
+        self._clock_start = None          # starts at the elapsed time of its first frame
         self._clear_canvas_cache()
 
     def _select(self, avail: Size) -> None:
@@ -148,18 +160,25 @@ class ScenePanel:
         names = available_scenes()
         if not names:
             return self.active
-        current = self.name if self.name in names else self.active
+        current = self.active if self.active in names else (self.name if self.name in names else None)
         index = names.index(current) if current in names else -1
         wanted = names[(index + 1) % len(names)]
         if wanted == self.active:
             return wanted
-        self.name = wanted
-        self.opts = {}
-        self._activate(wanted)
+        old_name, old_opts, old_force = self.name, self.opts, self.force_egg
+        try:
+            self.name = wanted
+            self.opts = dict(self._base_opts) if wanted == self._base_name else {}
+            self.force_egg = None
+            self._activate(wanted)
+        except Exception:
+            self.name, self.opts, self.force_egg = old_name, old_opts, old_force
+            raise
         return wanted
 
     def start(self) -> None:
         self.internal_tick = 0
+        self._clock_start = 0.0
         self._clear_canvas_cache()
         self._clear_fade()
         self._has_rendered = False
@@ -178,8 +197,14 @@ class ScenePanel:
             self.internal_tick += 1
             self.scene.step(self.internal_tick)
 
+    def _local_elapsed(self, elapsed: float) -> float:
+        if self._clock_start is None:
+            self._clock_start = elapsed
+        return max(0.0, elapsed - self._clock_start)
+
     def advance(self, elapsed: float) -> None:
-        self._advance_to(max(0, int(elapsed * scene_sim_hz(self.scene))))
+        local = self._local_elapsed(elapsed)
+        self._advance_to(max(0, int(local * scene_sim_hz(self.scene))))
 
     def _paint(self, scene: Scene, watermark, tick: int, pw: int, ph: int) -> Canvas:
         cv = Canvas(pw, ph, scene.width, scene.height)
@@ -241,8 +266,9 @@ class ScenePanel:
             self._sim_canvas = None
             self._prev_rows = None
 
+        local = self._local_elapsed(elapsed)
         hz = scene_sim_hz(self.scene)
-        target = max(0, int(elapsed * hz))
+        target = max(0, int(local * hz))
         if target != self.internal_tick:
             normal_step = target == self.internal_tick + 1
             if normal_step and self._sim_canvas is not None:
@@ -256,7 +282,7 @@ class ScenePanel:
         self._has_rendered = True
 
         if self._prev_rows is not None:
-            alpha = min(1.0, max(0.0, elapsed * hz - target))
+            alpha = min(1.0, max(0.0, local * hz - target))
             rows = self._blend_rows(self._prev_rows, self._sim_canvas.rows, alpha)
         else:
             rows = self._sim_canvas.rows

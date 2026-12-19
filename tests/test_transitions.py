@@ -118,3 +118,38 @@ def test_no_crossfade_on_the_very_first_frame():
     panel = ScenePanel("test-fade-base", eggs=False, max_scale=None, color="truecolor")
     cv = panel.build_canvas(Size(10, 3), 0.0)
     assert cv.rows[0][0] == RED
+
+
+@register_scene("test-clock-a")
+class ClockA(Scene):
+    width, height = 10.0, 6.0
+
+    def reset(self):
+        self.steps = 0
+
+    def step(self, tick):
+        self.steps += 1
+
+    def draw(self, cv, tick):
+        cv.rect(0, 0, self.width, self.height, RED)
+
+
+@register_scene("test-clock-b")
+class ClockB(ClockA):
+    def draw(self, cv, tick):
+        cv.rect(0, 0, self.width, self.height, BLUE)
+
+
+def test_switching_scene_starts_the_new_scene_clock_at_zero(monkeypatch):
+    import animated_fetch.panels.scene as scene_panel_mod
+
+    monkeypatch.setattr(scene_panel_mod, "available_scenes", lambda: ["test-clock-a", "test-clock-b"])
+    panel = ScenePanel("test-clock-a", eggs=False, max_scale=None, color="truecolor")
+    size = Size(10, 3)
+    panel.build_canvas(size, 5.0)
+    assert panel.scene.steps == 50
+    assert panel.next_scene() == "test-clock-b"
+    panel.build_canvas(size, 5.0)                # new scene starts at its own tick 0
+    assert panel.scene.steps == 0
+    panel.build_canvas(size, 6.0)
+    assert panel.scene.steps == 10

@@ -253,3 +253,18 @@ def test_man_page_is_shipped_and_printable(capsys):
     assert main(["--man"]) == 0
     out = capsys.readouterr().out
     assert ".TH ANIMATED-FETCH" in out and "\\-\\-panel" in out
+
+
+def test_cli_panel_override_with_misplaced_dot_is_a_friendly_error(capsys):
+    assert main(["--once", "--info", "echo hi", "--panel", "a=b.c"]) == 2
+    err = capsys.readouterr().err
+    assert "PANEL.KEY=VALUE" in err and "Traceback" not in err
+
+
+def test_wrap_text_preserves_leading_indentation_on_the_first_line():
+    from animated_fetch.frame import wrap_text
+
+    wrapped = wrap_text("    alpha beta gamma", 10)
+    assert wrapped[0].startswith("    ")
+    assert all(visible_width(line) <= 10 for line in wrapped)
+    assert "".join(wrapped).replace(" ", "") == "alphabetagamma"

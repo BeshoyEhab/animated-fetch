@@ -60,7 +60,7 @@ Scenes with a natural surface place the logo on the object itself (mug body or l
 ## Dynamic size
 
 Scenes are drawn in *world units* onto a canvas that matches the terminal, so the same code gives a 20-column mug or a 100-column one.
-Scenes simulate at 10 Hz and frames rendered at a higher `fps` are interpolated between simulation ticks; resizing the terminal keeps the scene's state instead of restarting it.
+Scenes simulate at 10 Hz and frames rendered at a higher `fps` are interpolated between simulation ticks; a scene can set `sim_hz = 20` to override its rate, and resizing the terminal keeps the scene's state instead of restarting it. Scene and easter-egg changes crossfade over a short transition.
 By default zoom stays modest on ordinary terminals and **grows with terminal height**, so big monitors get a huge mug (`--max-scale X` caps it, `0` removes the cap).
 On huge terminals (art area >= 160 x 64 cells) there is a 15 % chance per session that the mug turns into the **water tank** easter egg. Eggs are art-specific: the water tank only replaces the mug (never Pac-Man, Comet, etc.); rules live in `panels/scene.py` (`DEFAULT_EGGS`, with an optional `art=` scope); `--no-eggs` turns them off.
 
@@ -161,7 +161,7 @@ $EDITOR ~/.config/animated-fetch/scenes/my_ball.py
 animated-fetch --art my-ball           # run it
 ```
 
-A scene is one class with three methods: `reset()` (starting state), `step(tick)` (move things, 10x per second)
-and `draw(cv, tick)` (paint with `cv.rect`, `cv.ellipse`, `cv.poly`, `cv.line`, `cv.glow`, `cv.bitmap`).
+A scene is one class with three methods: `reset()` (starting state), `step(tick)` (move things, 10x per second;
+set `sim_hz` on the class to change the rate) and `draw(cv, tick)` (paint with `cv.rect`, `cv.ellipse`, `cv.poly`, `cv.line`, `cv.glow`, `cv.bitmap`).
 Every `*.py` file in that folder is loaded at startup; a mistake in one is reported by `--list` and never breaks
 your prompt. Set `$ANIMATED_FETCH_SCENES` to use another folder.

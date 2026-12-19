@@ -98,6 +98,7 @@ class Scene:
     height: float = 32.0
     focus_y: float | None = None  # world y where info text should line up (default: middle)
     min_scale: float = 0.5        # smaller than this -> panel hides the scene
+    sim_hz: float | None = None   # optional simulation rate override (default: SIM_HZ)
 
     def reset(self) -> None:
         """Called before the first frame and whenever the scene is re-created."""
@@ -162,6 +163,16 @@ def available_scenes() -> list[str]:
     return sorted(_SCENES)
 
 
+def scene_sim_hz(scene: Scene) -> float:
+    """Return the simulation rate for *scene* (its own ``sim_hz`` or the default)."""
+    value = getattr(scene, "sim_hz", None)
+    if value is None:
+        return float(SIM_HZ)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise ValueError("scene sim_hz must be a positive number")
+    return float(value)
+
+
 def make_scene(name: str, **opts) -> Scene:
     load_plugins()
     try:
@@ -171,6 +182,10 @@ def make_scene(name: str, **opts) -> Scene:
     try:
         scene = factory(**opts)
     except TypeError as exc:
+        raise ValueError(f"scene {name!r}: {exc}") from None
+    try:
+        scene_sim_hz(scene)
+    except ValueError as exc:
         raise ValueError(f"scene {name!r}: {exc}") from None
     scene.reset()
     return scene

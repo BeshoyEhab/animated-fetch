@@ -9,10 +9,11 @@ from ..canvas import Canvas, render_halfblocks
 from ..color import detect_mode, lerp, scale
 from ..frame import Frame, Size, blank_frame
 from ..logos import resolve_logo
-from ..scene import SIM_HZ, Scene, make_scene
+from ..scene import Scene, make_scene, scene_sim_hz
 from .base import RenderContext
 
 _UNSET = object()
+TRANSITION_SECONDS = 0.4  # crossfade duration when the scene / egg changes
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,11 @@ class ScenePanel:
         self._dims: tuple[int, int] | None = None
         self._sim_canvas: Canvas | None = None
         self._prev_rows: list[list] | None = None
+        self._has_rendered = False
+        self._fade_scene: Scene | None = None
+        self._fade_watermark = None
+        self._fade_tick = 0
+        self._fade_start: float | None = None
         self.focus_row = 0
         self._cap_rows = 0
 
@@ -72,10 +78,11 @@ class ScenePanel:
         self._watermark = self.logo
         return scene
 
-    def _draw_watermark(self, cv: Canvas) -> None:
-        sc = self.scene
-        size = min(sc.width * 0.55, sc.height * 0.65)
-        cv.bitmap(self._watermark, (sc.width - size) / 2, (sc.height - size) / 2, size, size,
+    def _draw_watermark(self, cv: Canvas, scene: Scene, watermark) -> None:
+        if watermark is None:
+            return
+        size = min(scene.width * 0.55, scene.height * 0.65)
+        cv.bitmap(watermark, (scene.width - size) / 2, (scene.height - size) / 2, size, size,
                   post=lambda c, wx, wy: scale(c, 0.30))
 
     # ---- scene selection ----
@@ -94,13 +101,28 @@ class ScenePanel:
         self._sim_canvas = None
         self._prev_rows = None
 
+    def _clear_fade(self) -> None:
+        self._fade_scene = None
+        self._fade_watermark = None
+        self._fade_start = None
+
+    def _activate(self, wanted: str) -> None:
+        if self._has_rendered:
+            self._fade_scene = self.scene
+            self._fade_watermark = self._watermark
+            self._fade_tick = self.internal_tick
+            self._fade_start = None
+        else:
+            self._clear_fade()
+        self.active = wanted
+        self.scene = self._create_scene(wanted)
+        self.internal_tick = 0
+        self._clear_canvas_cache()
+
     def _select(self, avail: Size) -> None:
         wanted = self._pick(avail)
         if wanted != self.active:
-            self.active = wanted
-            self.scene = self._create_scene(wanted)
-            self.internal_tick = 0
-            self._clear_canvas_cache()
+            self._activate(wanted)
 
     # ---- geometry ----
     def _fit(self, avail: Size) -> tuple[float, int, int] | None:
@@ -124,10 +146,14 @@ class ScenePanel:
     def start(self) -> None:
         self.internal_tick = 0
         self._clear_canvas_cache()
+        self._clear_fade()
+        self._has_rendered = False
         self.scene.reset()
 
     def stop(self) -> None:
         self._clear_canvas_cache()
+        self._clear_fade()
+        self._has_rendered = False
 
     # ---- simulation + drawing ----
     def _advance_to(self, target: int) -> None:
@@ -138,16 +164,31 @@ class ScenePanel:
             self.scene.step(self.internal_tick)
 
     def advance(self, elapsed: float) -> None:
-        self._advance_to(max(0, int(elapsed * SIM_HZ)))
+        self._advance_to(max(0, int(elapsed * scene_sim_hz(self.scene))))
+
+    def _paint(self, scene: Scene, watermark, tick: int, pw: int, ph: int) -> Canvas:
+        cv = Canvas(pw, ph, scene.width, scene.height)
+        self._draw_watermark(cv, scene, watermark)
+        scene.draw(cv, tick)
+        return cv
 
     def _draw_canvas(self, pw: int, ph: int) -> Canvas:
-        cv = Canvas(pw, ph, self.scene.width, self.scene.height)
-        if self._watermark is not None:
-            self._draw_watermark(cv)
-        self.scene.draw(cv, self.internal_tick)
+        cv = self._paint(self.scene, self._watermark, self.internal_tick, pw, ph)
         focus = self.scene.focus_y if self.scene.focus_y is not None else self.scene.height / 2
         self.focus_row = int(focus * cv.sy) // 2
         return cv
+
+    def _fade_frame(self, pw: int, ph: int, elapsed: float) -> tuple[Canvas, float] | None:
+        if self._fade_scene is None:
+            return None
+        if self._fade_start is None:
+            self._fade_start = elapsed
+        progress = (elapsed - self._fade_start) / TRANSITION_SECONDS
+        if progress >= 1.0:
+            self._clear_fade()
+            return None
+        old = self._paint(self._fade_scene, self._fade_watermark, self._fade_tick, pw, ph)
+        return old, max(0.0, progress)
 
     @staticmethod
     def _blend_rows(prev: list[list], cur: list[list], alpha: float) -> list[list]:
@@ -185,7 +226,8 @@ class ScenePanel:
             self._sim_canvas = None
             self._prev_rows = None
 
-        target = max(0, int(elapsed * SIM_HZ))
+        hz = scene_sim_hz(self.scene)
+        target = max(0, int(elapsed * hz))
         if target != self.internal_tick:
             normal_step = target == self.internal_tick + 1
             if normal_step and self._sim_canvas is not None:
@@ -196,13 +238,22 @@ class ScenePanel:
             self._sim_canvas = self._draw_canvas(pw, ph)
         elif self._sim_canvas is None:
             self._sim_canvas = self._draw_canvas(pw, ph)
+        self._has_rendered = True
 
         if self._prev_rows is not None:
-            alpha = min(1.0, max(0.0, elapsed * SIM_HZ - target))
-            cv = Canvas(pw, ph, self.scene.width, self.scene.height)
-            cv.rows = self._blend_rows(self._prev_rows, self._sim_canvas.rows, alpha)
-            return cv
-        return self._sim_canvas
+            alpha = min(1.0, max(0.0, elapsed * hz - target))
+            rows = self._blend_rows(self._prev_rows, self._sim_canvas.rows, alpha)
+        else:
+            rows = self._sim_canvas.rows
+        fade = self._fade_frame(pw, ph, elapsed)
+        if fade is not None:
+            old, progress = fade
+            rows = self._blend_rows(old.rows, rows, progress)
+        if rows is self._sim_canvas.rows:
+            return self._sim_canvas
+        cv = Canvas(pw, ph, self.scene.width, self.scene.height)
+        cv.rows = rows
+        return cv
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
         cv = self.build_canvas(size, ctx.elapsed)

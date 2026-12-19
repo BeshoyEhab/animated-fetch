@@ -1,0 +1,113 @@
+.TH ANIMATED-FETCH 1 "2026-12-17" "animated-fetch 0.1.0" "User Commands"
+.SH NAME
+animated-fetch \- animated terminal art next to your system info
+.SH SYNOPSIS
+.B animated-fetch
+[\fIOPTIONS\fR]
+.SH DESCRIPTION
+.B animated-fetch
+draws animated vector scenes, images, GIFs, videos or the live output of a
+command next to fetch output such as fastfetch or neofetch.  Scenes render at
+any terminal size.  In an interactive terminal the keys
+.B space
+(pause),
+.B n
+(next scene),
+.B s
+(screenshot) and
+.B ?
+(help) are available; any other key, including
+.B q
+and Esc, quits.
+.SH OPTIONS
+.TP
+.B \-\-art \fISPEC\fR
+Scene name, image/GIF/video path, or \fBcmd:\fIcommand\fR.
+.TP
+.B \-o, \-\-opt \fIKEY=VALUE\fR
+Option for the art panel (repeatable), for example
+.B \-o view=top
+or
+.B \-o logo=rust\fR.
+.TP
+.B \-\-panel \fIPANEL.KEY=VALUE\fR
+Override an option on any configured panel (repeatable).
+.TP
+.B \-\-info \fICMD\fR
+Use this command's output instead of fastfetch/neofetch.
+.TP
+.B \-\-config \fIPATH\fR
+Read a TOML config file; the default is
+.IR ~/.config/animated-fetch/config.toml .
+.TP
+.B \-\-new-config [\fIPATH\fR]
+Write a commented starter config and refuse to overwrite an existing file.
+.TP
+.B \-\-fps \fIN\fR
+Frames per second (default 10).  Rendering is interpolated between simulation ticks.
+.TP
+.B \-\-gap \fIN\fR
+Columns between the art and info panels.
+.TP
+.B \-\-color \fIMODE\fR
+Color mode: auto, truecolor or 256.
+.TP
+.B \-\-no-color
+Strip ANSI colors (also honoured via NO_COLOR).
+.TP
+.B \-\-max-scale \fIX\fR
+Cap the art zoom (0 removes the cap).
+.TP
+.B \-\-no-eggs
+Never swap in easter-egg scenes on huge terminals.
+.TP
+.B \-\-egg \fISCENE\fR
+Force an easter-egg scene.
+.TP
+.B \-\-once
+Draw one frame and exit.
+.TP
+.B \-\-new-scene \fINAME\fR
+Create a starter scene in the user scenes directory.
+.TP
+.B \-\-list
+List available scenes with descriptions and options, plus logos.
+.TP
+.B \-\-doctor
+Report providers, optional backends and the active config file.
+.TP
+.B \-\-completions \fISHELL\fR
+Print a completion script for bash, zsh or fish.
+.TP
+.B \-\-man
+Print this man page in roff format.
+.TP
+.B \-\-debug
+Print plugin and provider warnings to stderr.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH FILES
+.TP
+.I ~/.config/animated-fetch/config.toml
+User configuration file.
+.TP
+.I ./neural.toml
+Local configuration file, checked before the user config.
+.TP
+.I ~/.config/animated-fetch/scenes/
+User scene plugins (override with ANIMATED_FETCH_SCENES).
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+When set, strip all ANSI colors.
+.TP
+.B XDG_CONFIG_HOME
+Override the config directory base.
+.TP
+.B ANIMATED_FETCH_SCENES
+Override the folder scanned for user scenes.
+.SH SEE ALSO
+.BR fastfetch (1),
+.BR neofetch (1),
+.BR ffmpeg (1)

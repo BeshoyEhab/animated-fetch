@@ -9,6 +9,7 @@ entry-point group (see the animated-fetch-gallery repo).
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import os
 import re
 from importlib import metadata
@@ -99,6 +100,8 @@ class Scene:
     focus_y: float | None = None  # world y where info text should line up (default: middle)
     min_scale: float = 0.5        # smaller than this -> panel hides the scene
     sim_hz: float | None = None   # optional simulation rate override (default: SIM_HZ)
+    description: str = ""         # shown by --list
+    options: dict[str, str] = {}  # option name -> short value hint, shown by --list
 
     def reset(self) -> None:
         """Called before the first frame and whenever the scene is re-created."""
@@ -161,6 +164,84 @@ def reset_plugins() -> None:
 def available_scenes() -> list[str]:
     load_plugins()
     return sorted(_SCENES)
+
+
+def _factory_scene_class(factory) -> type[Scene] | None:
+    """Find the Scene subclass behind a factory (class, wrapper or plain function)."""
+    if isinstance(factory, type) and issubclass(factory, Scene):
+        return factory
+    for cell in getattr(factory, "__closure__", None) or ():
+        try:
+            value = cell.cell_contents
+        except ValueError:
+            continue
+        if isinstance(value, type) and issubclass(value, Scene):
+            return value
+    code = getattr(factory, "__code__", None)
+    if code is not None:
+        globs = getattr(factory, "__globals__", {})
+        for name in code.co_names:
+            value = globs.get(name)
+            if isinstance(value, type) and issubclass(value, Scene):
+                return value
+    return None
+
+
+def _option_hint(param: inspect.Parameter) -> str:
+    if param.default is inspect.Parameter.empty:
+        return "value" if param.annotation is inspect.Parameter.empty else str(param.annotation)
+    default = param.default
+    if isinstance(default, bool):
+        return "true | false"
+    if default is None:
+        return "value"
+    return f"default: {default}"
+
+
+def scene_info(name: str) -> dict:
+    """Describe a registered scene: ``{name, description, options}`` for ``--list``."""
+    load_plugins()
+    if name not in _SCENES:
+        raise ValueError(f"unknown scene {name!r}; available: {', '.join(sorted(_SCENES))}")
+    factory = _SCENES[name]
+    cls = _factory_scene_class(factory)
+    description = getattr(factory, "description", "") or ""
+    options: dict[str, str] = {}
+    if cls is not None:
+        if not description:
+            description = cls.__dict__.get("description", "") or (cls.__dict__.get("__doc__") or "")
+        options = dict(cls.__dict__.get("options", {}) or {})
+    if not description:
+        doc = inspect.getdoc(factory) or ""
+        description = doc.splitlines()[0] if doc else ""
+    if cls is not None:
+        try:
+            params = inspect.signature(cls.__init__).parameters
+        except (TypeError, ValueError):
+            params = {}
+        for pname, param in params.items():
+            if pname == "self" or param.kind in (
+                inspect.Parameter.VAR_POSITIONAL,
+                inspect.Parameter.VAR_KEYWORD,
+            ):
+                continue
+            if pname not in options:
+                hint = _option_hint(param)
+                if pname == "seed":
+                    hint = "integer"
+                options[pname] = hint
+    if cls is None:
+        try:
+            params = inspect.signature(factory).parameters
+        except (TypeError, ValueError):
+            params = {}
+        for pname, param in params.items():
+            if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                continue
+            options.setdefault(pname, _option_hint(param))
+    # every scene can take -o logo=... through the scene panel (surface or backdrop)
+    options.setdefault("logo", "logo name or none")
+    return {"name": name, "description": description.strip(), "options": options}
 
 
 def scene_sim_hz(scene: Scene) -> float:

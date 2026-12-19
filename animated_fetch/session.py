@@ -146,6 +146,19 @@ class TerminalSession:
         self.output.write(CLEAR_SCREEN + "\n" * max(0, height))
         self.output.flush()
 
+    def resize(self, height: int) -> None:
+        """Redraw after a terminal resize without clearing the whole screen."""
+        old = self._last_height
+        self._last_lines = None
+        self._last_height = 0
+        if not self.interactive:
+            return
+        if old > 0:
+            # step back to the top of the old block and clear only from there down
+            self.output.write(f"\x1b[{old}A\r\x1b[J")
+        self.output.write("\n" * max(0, height))
+        self.output.flush()
+
     def read_key(self, timeout: float) -> str | None:
         """Wait up to *timeout* for one keypress; return it, or None on timeout."""
         if not self.interactive or self.fd is None:

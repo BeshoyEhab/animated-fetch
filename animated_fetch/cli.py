@@ -13,6 +13,30 @@ from . import __version__
 
 MEDIA_EXT = (".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
 
+CONFIG_TEMPLATE = """# animated-fetch configuration
+fps = 10
+gap = 3
+color = "auto"
+
+[info]
+providers = ["fastfetch", "neofetch", "builtin"]
+# fastfetch_config = "~/.config/fastfetch/neo.jsonc"
+
+[panels.art]
+type = "scene"
+scene = "mug"
+view = "side"
+logo = "python"
+
+[panels.info]
+type = "info"
+
+# Add more panels and a [layout] tree for dashboards, for example:
+# [panels.code]
+# type = "code"
+# path = "~/src/app.py"
+"""
+
 
 def __getattr__(name: str):
     """Lazily expose heavy symbols for backwards compatibility (and test monkeypatching).
@@ -85,10 +109,17 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--max-scale", type=float, metavar="X", help="cap the art zoom (0 = unlimited)")
     ap.add_argument("--no-eggs", action="store_true", help="never swap in easter-egg scenes on huge terminals")
     ap.add_argument("--egg", metavar="SCENE", help="force this scene as the easter egg (for testing)")
+    ap.add_argument("--panel", action="append", default=[], metavar="PANEL.KEY=VALUE",
+                    help="override an option on any panel, e.g. --panel info.valign=top")
     ap.add_argument("--once", action="store_true", help="draw one frame and exit")
     ap.add_argument("--new-scene", metavar="NAME", help="create a starter scene you can edit (in ~/.config/animated-fetch/scenes)")
+    ap.add_argument("--new-config", nargs="?", const="", metavar="PATH",
+                    help="write a starter config (default: ~/.config/animated-fetch/config.toml)")
     ap.add_argument("--list", action="store_true", help="list available scenes and logos")
     ap.add_argument("--doctor", action="store_true", help="report available providers, media backends and config")
+    ap.add_argument("--completions", choices=["bash", "zsh", "fish"], metavar="SHELL",
+                    help="print a shell completion script (bash, zsh, fish)")
+    ap.add_argument("--man", action="store_true", help="print the man page (roff)")
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--version", action="version", version=f"animated-fetch {__version__}")
     return ap.parse_args(argv)
@@ -120,6 +151,35 @@ def doctor(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse(sys.argv[1:] if argv is None else argv)
+    if args.new_config is not None:
+        from pathlib import Path
+        from .config import config_path
+        target = args.new_config or args.config or config_path()
+        path = Path(target).expanduser()
+        if path.exists():
+            print(f"animated-fetch: {path} already exists", file=sys.stderr)
+            return 2
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(CONFIG_TEMPLATE, encoding="utf-8")
+        except OSError as exc:
+            print(f"animated-fetch: {exc}", file=sys.stderr)
+            return 2
+        print(f"created {path}\ntry it:  animated-fetch --config {path}")
+        return 0
+    if args.completions:
+        from .completions import completion_script
+        print(completion_script(args.completions), end="")
+        return 0
+    if args.man:
+        from pathlib import Path
+        page = Path(__file__).with_name("man") / "animated-fetch.1"
+        try:
+            sys.stdout.write(page.read_text(encoding="utf-8"))
+        except OSError as exc:
+            print(f"animated-fetch: {exc}", file=sys.stderr)
+            return 2
+        return 0
     if args.new_scene:
         from .scene import create_scene_file
         try:
@@ -131,9 +191,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.list:
         from .logos import PLUGIN_ERRORS as LOGO_ERRORS, available_logos
-        from .scene import PLUGIN_ERRORS as SCENE_ERRORS, available_scenes
-        print("scenes:", ", ".join(available_scenes()))
-        print("logos: ", ", ".join(available_logos()))
+        from .scene import PLUGIN_ERRORS as SCENE_ERRORS, available_scenes, scene_info
+        print("scenes:")
+        names = available_scenes()
+        width = max((len(n) for n in names), default=0)
+        for name in names:
+            meta = scene_info(name)
+            line = f"  {name:<{width}}  {meta['description']}".rstrip()
+            print(line)
+            if meta["options"]:
+                opts = ", ".join(
+                    f"{key} ({hint})" if hint else key for key, hint in meta["options"].items()
+                )
+                print(f"  {' ' * width}  options: {opts}")
+        print("logos:", ", ".join(available_logos()))
         for err in [*SCENE_ERRORS, *LOGO_ERRORS]:
             print("warning:", err, file=sys.stderr)
         return 0
@@ -148,6 +219,17 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         key, value = item.split("=", 1)
         opts[key] = coerce(value)
+    panel_overrides: dict[str, dict] = {}
+    for item in args.panel:
+        if "." not in item or "=" not in item:
+            print(f"animated-fetch: --panel expects PANEL.KEY=VALUE, got {item!r}", file=sys.stderr)
+            return 2
+        panel_name, assignment = item.split(".", 1)
+        key, value = assignment.split("=", 1)
+        if not panel_name or not key:
+            print(f"animated-fetch: --panel expects PANEL.KEY=VALUE, got {item!r}", file=sys.stderr)
+            return 2
+        panel_overrides.setdefault(panel_name, {})[key] = coerce(value)
     try:
         from .config import from_dict, load_file
         from .panels.factory import build_panel
@@ -172,6 +254,11 @@ def main(argv: list[str] | None = None) -> int:
                 cfg.panels["art"]["max_scale"] = args.max_scale or None
             if args.egg:
                 cfg.panels["art"]["force_egg"] = args.egg
+        for panel_name, overrides in panel_overrides.items():
+            if panel_name not in cfg.panels:
+                configured = ", ".join(sorted(cfg.panels)) or "(none)"
+                raise ValueError(f"unknown panel {panel_name!r}; configured: {configured}")
+            cfg.panels[panel_name].update(overrides)
         chain = build_chain(cfg, args.info)
         panels = {name: build_panel(spec, chain, cfg.color) for name, spec in cfg.panels.items()}
         no_color = bool(args.no_color or os.environ.get("NO_COLOR"))

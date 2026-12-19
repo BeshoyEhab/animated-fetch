@@ -22,8 +22,12 @@ Put it in `~/.config/fish/config.fish` (or your shell rc) to run on every new te
 ## Use it
 
 ```bash
-animated-fetch --list                                   # scenes and logos available
+animated-fetch --list                                   # scenes with descriptions/options, and logos
 animated-fetch --art mug -o view=top                    # camera above the cup
+animated-fetch --panel info.valign=top                  # override an option on any panel
+animated-fetch --new-config                             # write a starter config (never overwrites)
+animated-fetch --completions bash                       # completion script: bash | zsh | fish
+animated-fetch --man                                    # print the man page (roff)
 animated-fetch --art mug -o logo=none -o steam=false    # bare mug
 animated-fetch --art mug -o logo=rust                   # any registered logo
 animated-fetch --art ~/loop.gif                         # any GIF / PNG / JPG
@@ -138,10 +142,17 @@ refresh = 1.0           # reload when the file's mtime changes
 ```
 
 Ready-to-edit configs live in `examples/` (`image.toml`, `command.toml`, `cmatrix.toml`,
-`cmatrix-mug.toml`, `dashboard.toml`). Streamed commands render into a small ANSI screen, so
+`cmatrix-mug.toml`, `dashboard.toml`). `animated-fetch --new-config` writes a commented starter file.
+Any option on any configured panel can be overridden from the command line with
+`--panel PANEL.KEY=VALUE` (repeatable), e.g. `--panel info.valign=top` or `--panel code.end_line=20`.
+Info lines soft-wrap to the available width instead of being clipped; set `wrap = false` on the
+`[panels.info]` table to keep single-line clipping.
+Streamed commands render into a small ANSI screen, so
 full-screen tools like `cmatrix` keep their colors and cursor layout; use `timeout = 0` to let a
 never-ending command run until you quit.
 Dashboards: add more panels and a `[layout]` tree (`rows` / `columns` / `panel`, see `layout.py`).
+The man page ships as `man/animated-fetch.1` (also printable with `--man`); shell completions are
+built in via `--completions bash|zsh|fish`.
 
 ## Layout of the code
 
@@ -156,6 +167,7 @@ providers/  fastfetch, neofetch, builtin, command     app.py  frame loop     cli
 `pytest` runs everything (needs Pillow; one test uses ffmpeg if present).
 `animated-fetch --doctor` shows which providers, config file and optional backends are active;
 `--no-color` (or `NO_COLOR=1`) strips ANSI output, and SIGTERM/SIGHUP restore the terminal.
+Resizing the terminal redraws in place rather than clearing the screen.
 
 ## Make your own animation
 

@@ -22,6 +22,11 @@ def rust(u: float) -> RGB:
 
 class WaterTankScene(Scene):
     accepts_logo = True
+    description = "A rusty water tank on legs with a leaky spout, the big-monitor easter egg"
+    options = {
+        "logo": "logo name or none",
+        "seed": "integer (optional)",
+    }
     width, height, focus_y = 64.0, 62.0, 22.0
     X0, X1, Y0, Y1 = 14.0, 50.0, 6.0, 38.0     # tank body box
     NOZZLE = (56.5, 35.5)

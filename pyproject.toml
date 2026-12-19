@@ -21,5 +21,11 @@ neural = "animated_fetch.cli:main"
 [tool.setuptools.packages.find]
 include = ["animated_fetch*"]
 
+[tool.setuptools.package-data]
+animated_fetch = ["man/*.1"]
+
+[tool.setuptools.data-files]
+"share/man/man1" = ["animated_fetch/man/animated-fetch.1"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -114,6 +114,100 @@ def pad_text(text: str, width: int) -> str:
     return text + (" " * missing if missing > 0 else "")
 
 
+def _apply_sgr(state: str, sequence: str) -> str:
+    if not SGR_RE.fullmatch(sequence):
+        return state
+    if sequence in ("\x1b[0m", "\x1b[m"):
+        return ""
+    return state + sequence
+
+
+def _wrap_line(line: str, width: int) -> list[str]:
+    """Wrap one physical line to *width* cells, reopening SGR styles per line."""
+    chars: list[str] = []
+    widths: list[int] = []
+    events: dict[int, list[str]] = {}
+    pos = 0
+    while pos < len(line):
+        match = ANSI_RE.match(line, pos)
+        if match:
+            events.setdefault(len(chars), []).append(match.group(0))
+            pos = match.end()
+            continue
+        char = line[pos]
+        chars.append(char)
+        widths.append(_char_width(char))
+        pos += 1
+
+    n = len(chars)
+    spans: list[tuple[int, int]] = []
+    start = 0
+    while start < n:
+        while start < n and chars[start] == " ":
+            start += 1
+        if start >= n:
+            break
+        w, end, last_space = 0, start, -1
+        while end < n:
+            if end > start and w + widths[end] > width:
+                break
+            w += widths[end]
+            if chars[end] == " ":
+                last_space = end
+            end += 1
+        if end >= n:
+            line_end = n
+            while line_end > start and chars[line_end - 1] == " ":
+                line_end -= 1
+            spans.append((start, line_end))
+            break
+        if last_space > start:
+            spans.append((start, last_space))
+            start = last_space + 1
+        else:
+            if end == start:
+                end = start + 1
+            spans.append((start, end))
+            start = end
+
+    def style_before(upto: int) -> str:
+        state = ""
+        for index in range(upto):
+            for sequence in events.get(index, ()):
+                state = _apply_sgr(state, sequence)
+        return state
+
+    out: list[str] = []
+    for start, end in spans:
+        state = style_before(start)
+        buf = [state] if state else []
+        for index in range(start, end):
+            for sequence in events.get(index, ()):
+                buf.append(sequence)
+                state = _apply_sgr(state, sequence)
+            buf.append(chars[index])
+        if end == n:
+            for sequence in events.get(n, ()):
+                buf.append(sequence)
+                state = _apply_sgr(state, sequence)
+        if state:
+            buf.append(RESET)
+        out.append("".join(buf))
+    return out or [""]
+
+
+def wrap_text(text: str, width: int) -> list[str]:
+    """Soft-wrap *text* to *width* terminal cells, keeping SGR colors intact."""
+    width = max(1, width)
+    out: list[str] = []
+    for line in text.split("\n"):
+        if visible_width(line) <= width:
+            out.append(line)
+        else:
+            out.extend(_wrap_line(line, width))
+    return out
+
+
 def blank_frame(width: int, height: int) -> Frame:
     width = max(0, width)
     height = max(0, height)

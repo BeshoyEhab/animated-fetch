@@ -58,9 +58,13 @@ class App:
             if art_size.columns > 0:
                 break
         gap = self.gap if art_size.columns else 0
-        height = max(1, min(rows, max(info_pref.rows, art_size.rows)))
+        info_cols = max(0, cols - art_size.columns - gap)
+        info_rows = info_pref.rows
+        if info_cols > 0:
+            info_rows = max(info_rows, info.preferred_size(Size(info_cols, rows)).rows)
+        height = max(1, min(rows, max(info_rows, art_size.rows)))
         return Plan(height, {"art": Rect(0, 0, art_size.columns, height),
-                             "info": Rect(art_size.columns + gap, 0, max(0, cols - art_size.columns - gap), height)})
+                             "info": Rect(art_size.columns + gap, 0, info_cols, height)})
 
     def compose(self, plan: Plan, ctx: RenderContext, width: int) -> list[str]:
         canvas = [[] for _ in range(plan.height)]  # per row: list of (x, text)
@@ -182,7 +186,11 @@ class App:
                     now = self._size()
                     if now != size:
                         size, plan = now, self.plan(now)
-                        term.clear(plan.height)
+                        resize = getattr(term, "resize", None)
+                        if resize is not None:
+                            resize(plan.height)
+                        else:
+                            term.clear(plan.height)
                     t0 = time.monotonic()
                     ctx = RenderContext(tick, elapsed, self.fps)
                     lines = self.compose(plan, ctx, size.columns)

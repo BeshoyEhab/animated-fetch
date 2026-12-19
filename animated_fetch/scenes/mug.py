@@ -66,6 +66,12 @@ def ceramic(u: float) -> RGB:
 
 class MugScene(Scene):
     accepts_logo = True
+    description = "A ceramic mug that draws itself at any size, with steam and an optional logo"
+    options = {
+        "view": "side | angled | top",
+        "logo": "logo name or none (default: python)",
+        "steam": "true | false (default: true)",
+    }
 
     def __init__(self, view: str = "side", logo: str | Bitmap | None = "python",
                  steam: bool = True, seed: int | None = None) -> None:

@@ -6,7 +6,7 @@ import random
 from dataclasses import dataclass
 
 from ..canvas import Canvas, render_halfblocks
-from ..color import detect_mode, scale
+from ..color import detect_mode, lerp, scale
 from ..frame import Frame, Size, blank_frame
 from ..logos import resolve_logo
 from ..scene import SIM_HZ, Scene, make_scene
@@ -51,7 +51,9 @@ class ScenePanel:
         self.scene: Scene = self._create_scene(scene)
         self.active = scene
         self.internal_tick = 0
-        self._shape: tuple | None = None
+        self._dims: tuple[int, int] | None = None
+        self._sim_canvas: Canvas | None = None
+        self._prev_rows: list[list] | None = None
         self.focus_row = 0
         self._cap_rows = 0
 
@@ -87,12 +89,18 @@ class ScenePanel:
                 return rule.scene
         return self.name
 
+    def _clear_canvas_cache(self) -> None:
+        self._dims = None
+        self._sim_canvas = None
+        self._prev_rows = None
+
     def _select(self, avail: Size) -> None:
         wanted = self._pick(avail)
         if wanted != self.active:
             self.active = wanted
             self.scene = self._create_scene(wanted)
-            self.internal_tick, self._shape = 0, None
+            self.internal_tick = 0
+            self._clear_canvas_cache()
 
     # ---- geometry ----
     def _fit(self, avail: Size) -> tuple[float, int, int] | None:
@@ -114,31 +122,25 @@ class ScenePanel:
         return Size(0, 0) if fit is None else Size(fit[1], fit[2] // 2)
 
     def start(self) -> None:
+        self.internal_tick = 0
+        self._clear_canvas_cache()
         self.scene.reset()
 
     def stop(self) -> None:
-        self._shape = None
+        self._clear_canvas_cache()
 
     # ---- simulation + drawing ----
-    def advance(self, elapsed: float) -> None:
-        target = max(0, int(elapsed * SIM_HZ))
+    def _advance_to(self, target: int) -> None:
         if target < self.internal_tick or target - self.internal_tick > 100:
             self.internal_tick = max(0, target - 1)
         while self.internal_tick < target:
             self.internal_tick += 1
             self.scene.step(self.internal_tick)
 
-    def build_canvas(self, size: Size, elapsed: float) -> Canvas | None:
-        self._select(size)
-        fit = self._fit(size)
-        if fit is None:
-            return None
-        _, pw, ph = fit
-        if self._shape != (self.active, pw, ph):
-            self._shape = (self.active, pw, ph)
-            self.scene.reset()
-            self.internal_tick = 0
-        self.advance(elapsed)
+    def advance(self, elapsed: float) -> None:
+        self._advance_to(max(0, int(elapsed * SIM_HZ)))
+
+    def _draw_canvas(self, pw: int, ph: int) -> Canvas:
         cv = Canvas(pw, ph, self.scene.width, self.scene.height)
         if self._watermark is not None:
             self._draw_watermark(cv)
@@ -146,6 +148,61 @@ class ScenePanel:
         focus = self.scene.focus_y if self.scene.focus_y is not None else self.scene.height / 2
         self.focus_row = int(focus * cv.sy) // 2
         return cv
+
+    @staticmethod
+    def _blend_rows(prev: list[list], cur: list[list], alpha: float) -> list[list]:
+        """Interpolate pixel colours between two simulation states.
+
+        `None` is the terminal background rather than a colour, so a pixel that
+        exists in only one state switches at the halfway point.
+        """
+        out: list[list] = []
+        for pa, pb in zip(prev, cur):
+            row: list = []
+            for a, b in zip(pa, pb):
+                if a == b:
+                    row.append(a)
+                elif a is None:
+                    row.append(b if alpha >= 0.5 else None)
+                elif b is None:
+                    row.append(a if alpha < 0.5 else None)
+                else:
+                    row.append(lerp(a, b, alpha))
+            out.append(row)
+        return out
+
+    def build_canvas(self, size: Size, elapsed: float) -> Canvas | None:
+        self._select(size)
+        fit = self._fit(size)
+        if fit is None:
+            return None
+        _, pw, ph = fit
+        dims = (pw, ph)
+        if dims != self._dims:
+            # A resize keeps the scene and its simulation tick, but old pixels
+            # cannot be blended with a different resolution.
+            self._dims = dims
+            self._sim_canvas = None
+            self._prev_rows = None
+
+        target = max(0, int(elapsed * SIM_HZ))
+        if target != self.internal_tick:
+            normal_step = target == self.internal_tick + 1
+            if normal_step and self._sim_canvas is not None:
+                self._prev_rows = self._sim_canvas.rows
+            else:
+                self._prev_rows = None
+            self._advance_to(target)
+            self._sim_canvas = self._draw_canvas(pw, ph)
+        elif self._sim_canvas is None:
+            self._sim_canvas = self._draw_canvas(pw, ph)
+
+        if self._prev_rows is not None:
+            alpha = min(1.0, max(0.0, elapsed * SIM_HZ - target))
+            cv = Canvas(pw, ph, self.scene.width, self.scene.height)
+            cv.rows = self._blend_rows(self._prev_rows, self._sim_canvas.rows, alpha)
+            return cv
+        return self._sim_canvas
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
         cv = self.build_canvas(size, ctx.elapsed)

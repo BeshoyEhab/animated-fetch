@@ -146,12 +146,23 @@ class TerminalSession:
         self.output.write(CLEAR_SCREEN + "\n" * max(0, height))
         self.output.flush()
 
+    def read_key(self, timeout: float) -> str | None:
+        """Wait up to *timeout* for one keypress; return it, or None on timeout."""
+        if not self.interactive or self.fd is None:
+            return None
+        ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
+        if not ready:
+            return None
+        data = os.read(self.fd, 1)       # one byte; EOF -> "" (the app treats it as quit)
+        if not data:
+            return ""
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            return ""
+
     def wait_key(self, timeout: float) -> bool:
         """Return True if a key is available (or when not interactive)."""
         if not self.interactive or self.fd is None:
             return True
-        ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
-        if not ready:
-            return False
-        os.read(self.fd, 64)
-        return True
+        return self.read_key(timeout) is not None

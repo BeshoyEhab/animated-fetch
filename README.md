@@ -105,6 +105,12 @@ mylogo = "mypkg.logos:make_logo"      # returns a canvas.Bitmap
 
 A scene or logo plugin that crashes on import is skipped with a warning in `--list`; it never breaks your prompt.
 
+## Keys
+
+In an interactive terminal: `space` (or `p`) pauses/resumes, `n` switches to the next scene (crossfaded),
+`s` saves the current frame to `animated-fetch-<timestamp>.ansi` in the working directory, and `?` (or `h`)
+toggles the key hints. `q`, Esc, or any other key quits, as before. Non-interactive `--once` output is unaffected.
+
 ## Config (`~/.config/animated-fetch/config.toml`)
 
 ```toml

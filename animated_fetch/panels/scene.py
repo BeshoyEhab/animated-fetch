@@ -9,7 +9,7 @@ from ..canvas import Canvas, render_halfblocks
 from ..color import detect_mode, lerp, scale
 from ..frame import Frame, Size, blank_frame
 from ..logos import resolve_logo
-from ..scene import Scene, make_scene, scene_sim_hz
+from ..scene import Scene, available_scenes, make_scene, scene_sim_hz
 from .base import RenderContext
 
 _UNSET = object()
@@ -142,6 +142,21 @@ class ScenePanel:
         self._select(available)
         fit = self._fit(available)
         return Size(0, 0) if fit is None else Size(fit[1], fit[2] // 2)
+
+    def next_scene(self) -> str:
+        """Switch to the next registered scene (used by the interactive ``n`` key)."""
+        names = available_scenes()
+        if not names:
+            return self.active
+        current = self.name if self.name in names else self.active
+        index = names.index(current) if current in names else -1
+        wanted = names[(index + 1) % len(names)]
+        if wanted == self.active:
+            return wanted
+        self.name = wanted
+        self.opts = {}
+        self._activate(wanted)
+        return wanted
 
     def start(self) -> None:
         self.internal_tick = 0

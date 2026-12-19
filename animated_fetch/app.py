@@ -6,13 +6,15 @@ import shutil
 import sys
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
-from .frame import Frame, Size, pad_text, strip_ansi
+from .frame import Frame, Size, clip_text, pad_text, strip_ansi
 from .layout import LayoutNode, Leaf, Rect, Split, allocate_layout, parse_layout, preferred_layout_size
 from .panels.base import Panel, RenderContext
 from .session import TerminalSession
 
 MIN_INFO = 36  # on a narrow window cut long info lines instead of hiding the art
+HELP_BAR = " space pause  n next scene  s screenshot  ? help  q quit "
 
 
 @dataclass
@@ -28,6 +30,11 @@ class App:
         self.panels, self.gap, self.fps, self.once, self.debug = panels, gap, max(1, fps), once, debug
         self.no_color = no_color
         self.errors = errors if errors is not None else []
+        self.paused = False
+        self.help_visible = False
+        self.status_message: str | None = None
+        self._status_until = 0.0
+        self._last_lines: list[str] = []
         self.tree: LayoutNode | None = parse_layout(layout) if layout else None
         if self.tree is None and not {"art", "info"} <= set(panels):
             raise ValueError("without a [layout], define panels named 'art' and 'info'")
@@ -97,6 +104,69 @@ class App:
         lines = [blank] * top + body + [blank] * (info.height - top - len(body))
         return Frame(info.width, info.height, lines)
 
+    # ---- interactive keys ----
+    def _scene_panel(self) -> Panel | None:
+        art = self.panels.get("art")
+        if art is not None and hasattr(art, "next_scene"):
+            return art
+        return next((p for p in self.panels.values() if hasattr(p, "next_scene")), None)
+
+    def _set_status(self, message: str) -> None:
+        self.status_message = message
+        self._status_until = time.monotonic() + 2.0
+
+    def save_screenshot(self, lines: list[str] | None = None) -> str:
+        """Write the current frame (with ANSI colours) to animated-fetch-*.ansi."""
+        lines = self._last_lines if lines is None else lines
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        base = f"animated-fetch-{stamp}"
+        path = Path(f"{base}.ansi")
+        counter = 1
+        while path.exists():
+            path = Path(f"{base}-{counter}.ansi")
+            counter += 1
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return str(path)
+
+    def handle_key(self, key: str, lines: list[str] | None = None) -> bool:
+        """Handle one keypress; return False when the app should quit.
+
+        ``q``, Esc and any unbound key still quit (the old any-key behaviour).
+        """
+        k = key[:1] if key else ""
+        if k in (" ", "p", "P"):
+            self.paused = not self.paused
+            return True
+        if k in ("?", "h", "H"):
+            self.help_visible = not self.help_visible
+            return True
+        if k in ("n", "N"):
+            panel = self._scene_panel()
+            if panel is not None:
+                self._set_status(f"scene: {panel.next_scene()}")
+            return True
+        if k in ("s", "S"):
+            self._set_status(f"saved {self.save_screenshot(lines)}")
+            return True
+        return False
+
+    def decorate(self, lines: list[str], width: int, now: float | None = None) -> list[str]:
+        """Overlay pause/help/status hints on the bottom row when active."""
+        now = time.monotonic() if now is None else now
+        parts: list[str] = []
+        if self.paused:
+            parts.append("PAUSED")
+        if self.help_visible:
+            parts.append(HELP_BAR.strip())
+        if self.status_message and now < self._status_until:
+            parts.append(self.status_message)
+        if not parts or not lines:
+            return lines
+        bar = pad_text(clip_text(" " + "  |  ".join(parts) + " ", max(0, width)), max(0, width))
+        out = list(lines)
+        out[-1] = bar
+        return out
+
     # ---- main loop ----
     def run(self) -> int:
         with TerminalSession() as term:
@@ -105,7 +175,8 @@ class App:
             for p in self.panels.values():
                 p.start()
             term.reserve(plan.height)
-            start, tick = time.monotonic(), 0
+            tick, elapsed = 0, 0.0
+            last = time.monotonic()
             try:
                 while True:
                     now = self._size()
@@ -113,13 +184,25 @@ class App:
                         size, plan = now, self.plan(now)
                         term.clear(plan.height)
                     t0 = time.monotonic()
-                    ctx = RenderContext(tick, t0 - start, self.fps)
-                    term.draw(self.compose(plan, ctx, size.columns), plan.height)
+                    ctx = RenderContext(tick, elapsed, self.fps)
+                    lines = self.compose(plan, ctx, size.columns)
+                    lines = self.decorate(lines, max(0, size.columns - 1), t0)
+                    self._last_lines = lines
+                    term.draw(lines, plan.height)
                     if not term.interactive or self.once:
                         break
-                    if term.wait_key(max(0.0, 1 / self.fps - (time.monotonic() - t0))):
-                        break
-                    tick += 1
+                    was_paused = self.paused
+                    key = term.read_key(max(0.0, 1 / self.fps - (time.monotonic() - t0)))
+                    if key is not None:
+                        if not self.handle_key(key, lines):
+                            break
+                        if was_paused and not self.paused:   # resuming: don't jump forward
+                            last = time.monotonic()
+                    now = time.monotonic()
+                    if not self.paused:
+                        elapsed += max(0.0, now - last)
+                        tick += 1
+                    last = now
             except KeyboardInterrupt:
                 pass
             finally:

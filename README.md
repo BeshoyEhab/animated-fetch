@@ -11,11 +11,13 @@ The Python mug is just the built-in example scene.
 ## Install
 
 ```bash
-pip install -e .              # core, no dependencies
-pip install -e '.[media]'     # + Pillow for images/GIFs (video also needs the ffmpeg binary)
-pip install -e '.[code]'      # + rich for syntax-highlighted source-code panels
-animated-fetch                # or: python neural.py   (old entry point still works)
+pip install animated-fetch
+pip install 'animated-fetch[media]'   # + Pillow for images/GIFs (video also needs the ffmpeg binary)
+pip install 'animated-fetch[code]'    # + rich for syntax-highlighted source-code panels
+animated-fetch                        # or: python neural.py   (old entry point still works)
 ```
+
+From a checkout, use `pip install -e '.[dev,unicode]'` and run the tests with `pytest`.
 
 Put it in `~/.config/fish/config.fish` (or your shell rc) to run on every new terminal.
 

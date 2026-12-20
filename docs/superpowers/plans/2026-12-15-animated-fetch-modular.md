@@ -1,7 +1,5 @@
 # Animated Fetch Modular Dashboard Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Refactor `neural.py` into a modular terminal dashboard with swappable panels and info providers, including the built-in fallback and image/GIF/video/command/code panels.
 
 **Architecture:** A panel protocol renders a rectangular `Frame`; a small columns/rows layout tree assigns rectangles; one compositor writes the screen. Info providers are separate from the info panel. The default layout is mug + info with a provider chain `fastfetch -> neofetch -> builtin`.

@@ -1,10 +1,9 @@
-import sys
 
 import pytest
 
+from animated_fetch.cli import main
 from animated_fetch.config import from_dict, load_file
 from animated_fetch.frame import strip_ansi
-from animated_fetch.cli import main
 
 
 def test_example_configs_parse_and_use_expected_panels():

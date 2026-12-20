@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 import random
+from typing import ClassVar
 
-from ..canvas import Bitmap, ERASE, Canvas
+from ..canvas import Bitmap, Canvas
 from ..color import RGB, lerp, scale
 from ..logos import LOW_CONTRAST, logo_contrast, resolve_logo
 from ..scene import Scene, register_scene
@@ -23,7 +24,7 @@ def rust(u: float) -> RGB:
 class WaterTankScene(Scene):
     accepts_logo = True
     description = "A rusty water tank on legs with a leaky spout, the big-monitor easter egg"
-    options = {
+    options: ClassVar[dict[str, str]] = {
         "logo": "logo name or none",
         "seed": "integer (optional)",
     }

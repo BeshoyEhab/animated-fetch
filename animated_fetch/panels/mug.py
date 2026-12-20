@@ -6,6 +6,7 @@ import math
 import random
 from collections import OrderedDict
 from functools import lru_cache
+from typing import Any
 
 from ..frame import Frame, Size, blank_frame
 from ..logos import LOW_CONTRAST, logo_contrast, logo_plate, resolve_logo
@@ -122,8 +123,10 @@ def logo_grid(blue, yellow, eye):
     n = len(blue)
     if any(len(row) != n for row in (*blue, *yellow, *eye)):
         raise ValueError("logo layers must be square and equally sized")
-    cov = lambda a, y, x: int(a[y][x]) / 9
-    g = [[None] * n for _ in range(n)]
+    def cov(a, y, x):
+        return int(a[y][x]) / 9
+
+    g: list[list[str | None]] = [[None] * n for _ in range(n)]
     for y in range(n):
         for x in range(n):
             cb, cy = cov(blue, y, x), cov(yellow, y, x)
@@ -140,7 +143,7 @@ def logo_grid(blue, yellow, eye):
 
 
 # ---- the two mug sizes ----
-PROFILES = {
+PROFILES: dict[str, dict[str, Any]] = {
     "big": dict(W=29, H=42, STEAM_H=12, RIM=13, OPEN=2, BX0=2, BX1=23, BODY_H=22, HL=3, MD=2, DK=2,
                 bottom=(2, 4), handle=dict(HW=5, top=3, bot=16, bar=2, vert=2),
                 LG=18, LY=2, lite=7, logo=(BIG_BLUE, BIG_YELLOW, BIG_EYE), sc=1.0, sig=2.4, star=(3, 3), emit=1.8, wt=0.27),
@@ -165,8 +168,10 @@ def nearest(rgb):
     cube = tuple(LV[i] for i in ci)
     gi = min(23, max(0, round((sum(rgb) / 3 - 8) / 10)))
     gray = (8 + 10 * gi,) * 3
-    d = lambda p: sum((p[i] - rgb[i]) ** 2 for i in range(3))
-    return 16 + 36 * ci[0] + 6 * ci[1] + ci[2] if d(cube) <= d(gray) else 232 + gi
+    def distance(p):
+        return sum((p[i] - rgb[i]) ** 2 for i in range(3))
+
+    return 16 + 36 * ci[0] + 6 * ci[1] + ci[2] if distance(cube) <= distance(gray) else 232 + gi
 
 
 def lerp(a, b, k):
@@ -319,7 +324,7 @@ def build(t, P, parts, logo_mode="default", logo_bmp=None, layer_cache=None):
                     layer_cache.popitem(last=False)
     c = [row[:] for row in base]
 
-    dens = {}
+    dens: dict[tuple[int, int], float] = {}
     for p in parts:
         w = P["wt"] * p["temp"]
         for X, hh in p["trail"] + [(p["x"], p["h"])]:
@@ -329,7 +334,7 @@ def build(t, P, parts, logo_mode="default", logo_bmp=None, layer_cache=None):
             for dx, dy, k in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)),
                               (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
                 dens[(ix + dx, iy + dy)] = dens.get((ix + dx, iy + dy), 0.0) + w * k
-    soft = {}
+    soft: dict[tuple[int, int], float] = {}
     for (x, y), v in dens.items():
         for dy, k in ((-1, 0.25), (0, 0.5), (1, 0.25)):
             soft[(x, y + dy)] = soft.get((x, y + dy), 0.0) + v * k
@@ -378,7 +383,7 @@ def render_canvas(c, s, P):
 class MugPanel:
     """The animated mug as a rectangular panel."""
 
-    def __init__(self, profile: str = "auto", logo: object = _DEFAULT_LOGO) -> None:
+    def __init__(self, profile: str = "auto", logo: Any = _DEFAULT_LOGO) -> None:
         if profile not in ("auto", "big", "small"):
             raise ValueError(f"unknown mug profile: {profile}")
         self.requested_profile = profile

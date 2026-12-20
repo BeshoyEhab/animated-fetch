@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from typing import Any
 
-from ..canvas import Canvas, render_halfblocks
+from ..canvas import Bitmap, Canvas, render_halfblocks
 from ..color import detect_mode, lerp, scale
 from ..frame import Frame, Size, blank_frame
 from ..logos import resolve_logo
@@ -37,14 +38,14 @@ DEFAULT_EGGS = (EggRule(160, 64, "water-tank", 0.15, art="mug"),)
 class ScenePanel:
     def __init__(self, scene: str = "mug", eggs: bool | list[EggRule] = True, force_egg: str | None = None,
                  max_scale: float | str | None = "auto", color: str = "auto", seed: int | None = None,
-                 logo: object = _UNSET, **opts) -> None:
+                 logo: Any = _UNSET, **opts) -> None:
         self.name = scene
         self.opts = opts
         self._base_name = scene
         self._base_opts = dict(opts)
         self.logo_opt = logo
-        self.logo = None if logo is _UNSET else resolve_logo(logo)
-        self._watermark = None
+        self.logo: Bitmap | None = None if logo is _UNSET else resolve_logo(logo)
+        self._watermark: Bitmap | None = None
         self.max_scale = max_scale
         self.mode = detect_mode(color)
         self.rules = [] if eggs is False else list(DEFAULT_EGGS if eggs is True else eggs)
@@ -59,7 +60,7 @@ class ScenePanel:
         self._prev_rows: list[list] | None = None
         self._has_rendered = False
         self._fade_scene: Scene | None = None
-        self._fade_watermark = None
+        self._fade_watermark: Bitmap | None = None
         self._fade_tick = 0
         self._fade_start: float | None = None
         self._clock_start: float | None = 0.0
@@ -238,9 +239,9 @@ class ScenePanel:
         exists in only one state switches at the halfway point.
         """
         out: list[list] = []
-        for pa, pb in zip(prev, cur):
+        for pa, pb in zip(prev, cur, strict=True):
             row: list = []
-            for a, b in zip(pa, pb):
+            for a, b in zip(pa, pb, strict=True):
                 if a == b:
                     row.append(a)
                 elif a is None:

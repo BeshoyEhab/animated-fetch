@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .frame import Size
@@ -24,7 +25,7 @@ class Leaf:
 class Split:
     direction: str
     ratios: tuple[float, ...]
-    children: tuple[object, ...]
+    children: tuple[LayoutNode, ...]
 
 
 LayoutNode = Leaf | Split
@@ -101,7 +102,7 @@ def allocate_layout(node: LayoutNode, rect: Rect, gap: int = 0) -> dict[str, Rec
 
     result: dict[str, Rect] = {}
     offset = rect.x if node.direction == "columns" else rect.y
-    for child, size in zip(node.children, sizes):
+    for child, size in zip(node.children, sizes, strict=True):
         if node.direction == "columns":
             child_rect = Rect(offset, rect.y, size, rect.rows)
         else:
@@ -114,7 +115,7 @@ def allocate_layout(node: LayoutNode, rect: Rect, gap: int = 0) -> dict[str, Rec
 def preferred_layout_size(
     node: LayoutNode,
     available: Size,
-    panels: dict[str, object],
+    panels: Mapping[str, object],
     gap: int = 0,
 ) -> Size:
     """Measure the natural size of a layout tree using its panels."""

@@ -7,6 +7,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from .frame import Frame, Size, clip_text, pad_text, strip_ansi
 from .layout import LayoutNode, Leaf, Rect, Split, allocate_layout, parse_layout, preferred_layout_size
@@ -67,7 +68,7 @@ class App:
                              "info": Rect(art_size.columns + gap, 0, info_cols, height)})
 
     def compose(self, plan: Plan, ctx: RenderContext, width: int) -> list[str]:
-        canvas = [[] for _ in range(plan.height)]  # per row: list of (x, text)
+        canvas: list[list[tuple[int, str]]] = [[] for _ in range(plan.height)]  # per row: (x, text)
         frames: dict[str, Frame] = {}
         for name, rect in plan.rects.items():
             if rect.columns <= 0 or rect.rows <= 0:
@@ -96,7 +97,7 @@ class App:
         art = self.panels["art"]
         focus = getattr(art, "focus_row", None)
         info = frames["info"]
-        nonblank = [i for i, l in enumerate(info.lines) if l.strip()]
+        nonblank = [i for i, line in enumerate(info.lines) if line.strip()]
         if not focus or not nonblank:
             return info
         # keep the whole span from the first to the last text line: providers like
@@ -109,7 +110,7 @@ class App:
         return Frame(info.width, info.height, lines)
 
     # ---- interactive keys ----
-    def _scene_panel(self) -> Panel | None:
+    def _scene_panel(self) -> Any | None:
         art = self.panels.get("art")
         if art is not None and hasattr(art, "next_scene"):
             return art
@@ -193,9 +194,9 @@ class App:
             last = time.monotonic()
             try:
                 while True:
-                    now = self._size()
-                    if now != size:
-                        size, plan = now, self.plan(now)
+                    current_size = self._size()
+                    if current_size != size:
+                        size, plan = current_size, self.plan(current_size)
                         resize = getattr(term, "resize", None)
                         if resize is not None:
                             resize(plan.height)

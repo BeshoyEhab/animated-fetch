@@ -10,8 +10,8 @@ from animated_fetch.app import App
 from animated_fetch.cli import main
 from animated_fetch.frame import Size, strip_ansi, visible_width
 from animated_fetch.panels.base import RenderContext
-from animated_fetch.panels.info import InfoPanel
 from animated_fetch.panels.factory import build_panel
+from animated_fetch.panels.info import InfoPanel
 from animated_fetch.providers.base import ProviderChain
 
 
@@ -56,7 +56,7 @@ def test_info_wraps_long_lines_instead_of_clipping():
     text = "\n".join(strip_ansi(line) for line in frame.lines)
     assert "…" not in text
     words = text.split()
-    for word in "short alpha beta gamma delta epsilon zeta".split():
+    for word in ["short", "alpha", "beta", "gamma", "delta", "epsilon", "zeta"]:
         assert word in words
     assert all(visible_width(line) <= 12 for line in frame.lines)
 
@@ -66,10 +66,10 @@ def test_info_wrap_preserves_ansi_colour_across_a_line_break():
     frame = panel.render(Size(10, 6), RenderContext(0, 0.0, 10))
     filled = [line for line in frame.lines if strip_ansi(line).strip()]
     assert len(filled) >= 2
-    assert "".join(strip_ansi(l).strip() for l in filled).replace(" ", "") == "helloworldagain"
+    assert "".join(strip_ansi(line).strip() for line in filled).replace(" ", "") == "helloworldagain"
     # every wrapped piece starts coloured again and resets at the end
     for line in filled:
-        assert "\x1b[31m" in line and line.rstrip().endswith("\x1b[0m") or line.endswith("\x1b[0m")
+        assert ("\x1b[31m" in line and line.rstrip().endswith("\x1b[0m")) or line.endswith("\x1b[0m")
 
 
 def test_info_wrap_can_be_disabled():

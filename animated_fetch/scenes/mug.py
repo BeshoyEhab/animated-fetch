@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import random
+from typing import ClassVar
 
 from ..canvas import Bitmap, Canvas
 from ..color import RGB, lerp
@@ -67,7 +68,7 @@ def ceramic(u: float) -> RGB:
 class MugScene(Scene):
     accepts_logo = True
     description = "A ceramic mug that draws itself at any size, with steam and an optional logo"
-    options = {
+    options: ClassVar[dict[str, str]] = {
         "view": "side | angled | top",
         "logo": "logo name or none (default: python)",
         "steam": "true | false (default: true)",
@@ -183,7 +184,9 @@ class MugScene(Scene):
                 pr = size * 0.62
                 cv.ellipse(cx, ly + size / 2, pr, pr,
                            self._shader((cx - pr, ly + size / 2 - pr, 2 * pr, 2 * pr), plate, pos, y0))
-            warp = lambda u: 0.5 + math.asin(max(-1.0, min(1.0, (2 * u - 1) * k))) / (2 * math.asin(k))
+            def warp(u):
+                return 0.5 + math.asin(max(-1.0, min(1.0, (2 * u - 1) * k))) / (2 * math.asin(k))
+
             cv.bitmap(self.logo, cx - size / 2, ly, size, size, u_map=warp,
                       post=lambda c, wx, wy: lerp(c, WHITE, 0.65 * self._gloss(wx, wy, pos, y0)))
             self._sparkle(cv, pos, cx - size / 2 + 0.2 * size, ly + 0.2 * size, y0)

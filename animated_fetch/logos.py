@@ -6,11 +6,12 @@ factory takes no arguments and returns a Bitmap.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache
 from importlib import metadata
-from typing import Callable
 
 from .canvas import Bitmap
+from .color import RGB
 
 LogoFactory = Callable[[], Bitmap]
 _LOGOS: dict[str, LogoFactory] = {}
@@ -43,9 +44,9 @@ def _bilinear(grid: list[str], u: float, v: float) -> float:
 def python_logo(size: int = 72) -> Bitmap:
     """The Python logo, upsampled from a coverage map so edges stay smooth at any size."""
     from .panels.mug import BIG_BLUE, BIG_EYE, BIG_YELLOW
-    rows: list[list] = []
+    rows: list[list[RGB | None]] = []
     for j in range(size):
-        row = []
+        row: list[RGB | None] = []
         for i in range(size):
             u, v = (i + 0.5) / size, (j + 0.5) / size
             cb, cy, ce = _bilinear(BIG_BLUE, u, v), _bilinear(BIG_YELLOW, u, v), _bilinear(BIG_EYE, u, v)
@@ -102,7 +103,7 @@ def get_logo(name: str) -> Bitmap:
     return _CACHE[name]
 
 
-def resolve_logo(logo: str | Bitmap | None | bool) -> Bitmap | None:
+def resolve_logo(logo: str | Bitmap | bool | None) -> Bitmap | None:
     """Resolve a logo option: a logo name, an already loaded Bitmap, or none/off/empty."""
     if logo is None or logo is False:
         return None

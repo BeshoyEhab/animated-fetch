@@ -26,11 +26,13 @@ def frames(scene: str, cols: int, rows: int, n: int, zoom: int, opts: dict):
     from PIL import Image
     panel = ScenePanel(scene, eggs=False, **{"max_scale": None, **opts})
     size = Size(cols, rows)
+    resample = Image.Resampling.NEAREST
     for k in range(n):
         cv = panel.build_canvas(size, k / 10)
+        assert cv is not None
         img = Image.new("RGB", (cv.width, cv.height), (18, 16, 14))
         img.putdata([c or (18, 16, 14) for row in cv.rows for c in row])
-        yield img.resize((cv.width * zoom, cv.height * zoom), Image.NEAREST)
+        yield img.resize((cv.width * zoom, cv.height * zoom), resample)
 
 
 def main(argv: list[str] | None = None) -> None:

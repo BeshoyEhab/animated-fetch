@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 
+_wcwidth: Callable[[str], int] | None
 try:  # optional dependency; the fallback below is intentionally small
-    from wcwidth import wcwidth as _wcwidth
+    from wcwidth import wcwidth as _wcwidth_impl
+
+    _wcwidth = _wcwidth_impl
 except ImportError:  # pragma: no cover - depends on the environment
     _wcwidth = None
 

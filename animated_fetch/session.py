@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import select
 import signal
 import sys
-from typing import TextIO
+from typing import Any, TextIO
 
 from .frame import strip_ansi
 
@@ -39,13 +40,13 @@ class TerminalSession:
             and getattr(self.output, "isatty", lambda: False)()
         )
         self.fd = self.input.fileno() if self.interactive else None
-        self._old_term = None
+        self._old_term: list[Any] | None = None
         self._active = False
-        self._old_handlers: dict[int, object] = {}
+        self._old_handlers: dict[int, Any] = {}
         self._last_lines: list[str] | None = None
         self._last_height = 0
 
-    def __enter__(self) -> "TerminalSession":
+    def __enter__(self) -> TerminalSession:
         if self.interactive and self.fd is not None:
             import termios
             import tty
@@ -79,25 +80,21 @@ class TerminalSession:
             return
         self._active = False
         if self.interactive:
-            if self._old_term is not None:
+            if self._old_term is not None and self.fd is not None:
                 import termios
 
                 termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_term)
-                try:
-                    # discard leftover escape/type-ahead bytes so they never hit the shell
+                # discard leftover escape/type-ahead bytes so they never hit the shell
+                with contextlib.suppress(termios.error):
                     termios.tcflush(self.fd, termios.TCIFLUSH)
-                except termios.error:
-                    pass
             self.output.write(SHOW_CURSOR)
             self.output.flush()
 
     def __exit__(self, exc_type, exc, tb) -> None:
         self._restore_terminal()
         for signum, old in self._old_handlers.items():
-            try:
+            with contextlib.suppress(ValueError, OSError):
                 signal.signal(signum, old)
-            except (ValueError, OSError):
-                pass
         self._old_handlers.clear()
 
     def reserve(self, height: int) -> None:

@@ -39,7 +39,9 @@ def test_preview_exports_png_and_gif(tmp_path):
 
 
 def test_video_plays_when_ffmpeg_exists(tmp_path):
-    import shutil, subprocess, time
+    import shutil
+    import subprocess
+    import time
     if not shutil.which("ffmpeg"):
         pytest.skip("ffmpeg not installed")
     video = tmp_path / "v.mp4"

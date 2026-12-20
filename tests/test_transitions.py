@@ -6,7 +6,7 @@ import pytest
 
 from animated_fetch.frame import Size
 from animated_fetch.panels.scene import TRANSITION_SECONDS, EggRule, ScenePanel
-from animated_fetch.scene import Scene, make_scene, register_scene
+from animated_fetch.scene import Scene, make_scene, register_scene, scene_sim_hz
 
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
@@ -93,6 +93,11 @@ def test_invalid_scene_simulation_rate_is_rejected():
         make_scene("test-bad-hz")
     with pytest.raises(ValueError, match="sim_hz"):
         ScenePanel("test-bad-hz", eggs=False)
+    for value in (float("nan"), float("inf"), float("-inf")):
+        scene = Fast()
+        scene.sim_hz = value
+        with pytest.raises(ValueError, match="sim_hz"):
+            scene_sim_hz(scene)
 
 
 def test_egg_switch_crossfades_from_the_old_scene_at_the_new_size():

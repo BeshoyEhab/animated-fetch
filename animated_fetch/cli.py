@@ -8,8 +8,12 @@ import os
 import shlex
 import shutil
 import sys
+from typing import TYPE_CHECKING, Any
 
 from . import __version__
+
+if TYPE_CHECKING:
+    from .providers.base import ProviderChain
 
 MEDIA_EXT = (".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
 
@@ -79,7 +83,7 @@ def art_spec(spec: str, opts: dict) -> dict:
     raise ValueError(f"--art {spec!r}: not a scene name, media file or cmd:...  (try --list)")
 
 
-def build_chain(cfg, info_cmd: str | None) -> "ProviderChain":
+def build_chain(cfg, info_cmd: str | None) -> ProviderChain:
     from .providers.base import ProviderChain
     from .providers.builtin import BuiltinProvider
     from .providers.command import CommandProvider
@@ -88,8 +92,8 @@ def build_chain(cfg, info_cmd: str | None) -> "ProviderChain":
 
     if info_cmd:
         return ProviderChain([CommandProvider("custom", shlex.split(info_cmd)), BuiltinProvider()])
-    table = {"fastfetch": lambda: FastfetchProvider(cfg.fastfetch_config), "neofetch": NeofetchProvider,
-             "builtin": BuiltinProvider}
+    table: dict[str, Any] = {"fastfetch": lambda: FastfetchProvider(cfg.fastfetch_config),
+                             "neofetch": NeofetchProvider, "builtin": BuiltinProvider}
     return ProviderChain([table[name]() for name in cfg.providers if name in table])
 
 
@@ -153,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(sys.argv[1:] if argv is None else argv)
     if args.new_config is not None:
         from pathlib import Path
+
         from .config import config_path
         target = args.new_config or args.config or config_path()
         path = Path(target).expanduser()
@@ -190,8 +195,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"created {path}\ntry it:  animated-fetch --art {args.new_scene}")
         return 0
     if args.list:
-        from .logos import PLUGIN_ERRORS as LOGO_ERRORS, available_logos
-        from .scene import PLUGIN_ERRORS as SCENE_ERRORS, available_scenes, scene_info
+        from .logos import PLUGIN_ERRORS as LOGO_ERRORS
+        from .logos import available_logos
+        from .scene import PLUGIN_ERRORS as SCENE_ERRORS
+        from .scene import available_scenes, scene_info
         print("scenes:")
         names = available_scenes()
         width = max((len(n) for n in names), default=0)
@@ -200,10 +207,10 @@ def main(argv: list[str] | None = None) -> int:
             line = f"  {name:<{width}}  {meta['description']}".rstrip()
             print(line)
             if meta["options"]:
-                opts = ", ".join(
+                option_text = ", ".join(
                     f"{key} ({hint})" if hint else key for key, hint in meta["options"].items()
                 )
-                print(f"  {' ' * width}  options: {opts}")
+                print(f"  {' ' * width}  options: {option_text}")
         print("logos:", ", ".join(available_logos()))
         for err in [*SCENE_ERRORS, *LOGO_ERRORS]:
             print("warning:", err, file=sys.stderr)
@@ -212,14 +219,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.doctor:
         return doctor(args)
 
-    opts = {}
+    opts: dict[str, Any] = {}
     for item in args.opt:
         if "=" not in item:
             print(f"animated-fetch: -o expects KEY=VALUE, got {item!r}", file=sys.stderr)
             return 2
         key, value = item.split("=", 1)
         opts[key] = coerce(value)
-    panel_overrides: dict[str, dict] = {}
+    panel_overrides: dict[str, dict[str, Any]] = {}
     for item in args.panel:
         panel_name, dot, assignment = item.partition(".")
         if not dot or "=" not in assignment:
@@ -262,9 +269,10 @@ def main(argv: list[str] | None = None) -> int:
         chain = build_chain(cfg, args.info)
         panels = {name: build_panel(spec, chain, cfg.color) for name, spec in cfg.panels.items()}
         no_color = bool(args.no_color or os.environ.get("NO_COLOR"))
-        app_cls = globals().get("App")
+        app_cls: Any = globals().get("App")
         if app_cls is None:
-            from .app import App as app_cls
+            from .app import App
+            app_cls = App
         app = app_cls(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors,
                       no_color=no_color)
     except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:

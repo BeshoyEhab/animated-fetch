@@ -20,7 +20,7 @@ GRAYS = ((58, 58, 58), (108, 108, 108), (168, 168, 168), (218, 218, 218))
 @lru_cache(maxsize=32)
 def _kernel(r: float) -> tuple[tuple[int, int, float], ...]:
     """Gaussian splat offsets/weights for a plume radius, cached by radius."""
-    radius = int(math.ceil(r * 1.6))
+    radius = math.ceil(r * 1.6)
     out = []
     for dy in range(-radius, radius + 1):
         for dx in range(-radius, radius + 1):

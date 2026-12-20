@@ -8,6 +8,7 @@ Commands stream into a tiny in-memory ANSI screen, so both line-oriented tools
 from __future__ import annotations
 
 import codecs
+import contextlib
 import os
 import re
 import select
@@ -29,7 +30,7 @@ class _Screen:
         self.rows, self.cols = max(1, rows), max(1, cols)
         self.grid = [self._blank_row() for _ in range(self.rows)]
         self.row = self.col = 0
-        self.style = _DEFAULT_STYLE
+        self.style: tuple[bool, str | None, str | None] = _DEFAULT_STYLE
         self.fullscreen = False
         self._pending = ""
 
@@ -266,6 +267,8 @@ class CommandPanel:
                 self._sleep(self.interval)
                 continue
             self._proc = proc
+            if proc.stdout is None:
+                raise RuntimeError("command stdout was not captured")
             fd = proc.stdout.fileno()
             decoder = codecs.getincrementaldecoder("utf-8")("replace")
             started = time.monotonic()
@@ -294,14 +297,11 @@ class CommandPanel:
                         self._painted.set()
             if proc.poll() is None:
                 proc.kill()
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                pass
-            try:
-                proc.stdout.close()
-            except Exception:
-                pass
+            if proc.stdout is not None:
+                with contextlib.suppress(Exception):
+                    proc.stdout.close()
             self._proc = None
             if self._stop.is_set():
                 break
@@ -335,10 +335,8 @@ class CommandPanel:
         self._stop.set()
         proc = self._proc
         if proc is not None and proc.poll() is None:
-            try:
+            with contextlib.suppress(OSError):
                 proc.kill()
-            except OSError:
-                pass
         if self._thread is not None:
             self._thread.join(timeout=1.0)
 
@@ -352,10 +350,8 @@ class CommandPanel:
         self._restart.set()
         proc = self._proc
         if proc is not None and proc.poll() is None:
-            try:
+            with contextlib.suppress(OSError):
                 proc.kill()
-            except OSError:
-                pass
         return True
 
     def preferred_size(self, available: Size) -> Size:

@@ -7,10 +7,11 @@ import subprocess
 import threading
 import time
 from collections import OrderedDict
+from typing import Any
 
 from ..canvas import blit, render_halfblocks, render_halfblocks_rgb, render_halfblocks_rgba
 from ..color import detect_mode, lerp
-from ..frame import Frame, Size, blank_frame
+from ..frame import Frame, Size
 from ..logos import logo_plate, resolve_logo
 from .base import RenderContext
 
@@ -50,9 +51,11 @@ class MediaPanel:
         self.path, self.mode, self.fps, self.loop = path, detect_mode(color), fps, loop
         self.logo = resolve_logo(logo)
         self.is_video = path.lower().endswith(VIDEO_EXT)
+        self.Image: Any
+        self.ImageSequence: Any
         self.Image, self.ImageSequence = _pillow()
         self._video_src = (640, 360)
-        self._frames: list[tuple[object, float]] = []   # (PIL image RGBA, seconds)
+        self._frames: list[tuple[Any, float]] = []   # (PIL image RGBA, seconds)
         self._cache: OrderedDict[tuple, list[str]] = OrderedDict()
         self._video_lock = threading.Lock()
         self._video_frame: bytes | None = None
@@ -157,6 +160,8 @@ class MediaPanel:
 
     def _pump(self, proc: subprocess.Popen, w: int, h: int) -> None:
         size, nxt = w * h * 3, time.monotonic()
+        if proc.stdout is None:
+            return
         while proc.poll() is None and proc is self._video_proc:
             buf = proc.stdout.read(size)
             if len(buf) < size:

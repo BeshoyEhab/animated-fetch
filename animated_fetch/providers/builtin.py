@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import os
 import platform
@@ -46,10 +47,8 @@ class BuiltinProvider:
         info = {}
         for line in _read(os.path.join(self.proc_root, "meminfo")).splitlines():
             key, _, rest = line.partition(":")
-            try:
+            with contextlib.suppress(IndexError, ValueError):
                 info[key] = int(rest.split()[0])
-            except (IndexError, ValueError):
-                pass
         if "MemTotal" not in info or "MemAvailable" not in info:
             return None
         total, used = info["MemTotal"] / 1048576, (info["MemTotal"] - info["MemAvailable"]) / 1048576

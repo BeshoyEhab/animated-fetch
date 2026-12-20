@@ -91,8 +91,6 @@ def test_info_panel_does_not_recompute_cached_frame_on_followup_ticks():
     from animated_fetch.panels.info import InfoPanel
     from animated_fetch.providers.base import ProviderChain
 
-    calls = []
-
     class CountingChain(ProviderChain):
         pass
 
@@ -163,6 +161,7 @@ def test_render_halfblocks_from_raw_rgba_handles_transparency():
 
 def test_media_frame_cache_is_bounded_lru(tmp_path):
     from PIL import Image
+
     from animated_fetch.frame import Size
     from animated_fetch.panels.base import RenderContext
     from animated_fetch.panels.media import MediaPanel
@@ -182,6 +181,7 @@ def test_media_frame_cache_is_bounded_lru(tmp_path):
 def test_video_pump_stores_raw_bytes_not_tuple_grid(tmp_path):
     import io
     import threading
+
     from animated_fetch.panels.media import MediaPanel
 
     class FakeProc:
@@ -217,9 +217,9 @@ def test_video_pump_stores_raw_bytes_not_tuple_grid(tmp_path):
 
 
 def test_video_resize_is_debounced(tmp_path, monkeypatch):
+    import animated_fetch.panels.media as media_mod
     from animated_fetch.frame import Size
     from animated_fetch.panels.base import RenderContext
-    import animated_fetch.panels.media as media_mod
 
     video = tmp_path / "v.mp4"
     video.write_bytes(b"\x00")

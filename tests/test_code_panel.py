@@ -21,7 +21,7 @@ def test_code_panel_renders_plain_text_file(tmp_path):
     panel = CodePanel(str(path))
     pref = panel.preferred_size(Size(40, 10))
     assert pref.columns <= 40 and pref.rows == 3
-    lines = [strip_ansi(l) for l in render(panel).lines]
+    lines = [strip_ansi(line) for line in render(panel).lines]
     joined = "\n".join(lines)
     assert "alpha" in joined and "beta" in joined and "gamma" in joined
 
@@ -30,14 +30,14 @@ def test_code_panel_start_and_end_line(tmp_path):
     path = tmp_path / "lines.txt"
     path.write_text("one\ntwo\nthree\nfour\nfive\n")
     panel = CodePanel(str(path), start_line=2, end_line=4, valign="top")
-    joined = "\n".join(strip_ansi(l) for l in render(panel, rows=8).lines)
+    joined = "\n".join(strip_ansi(line) for line in render(panel, rows=8).lines)
     assert "two" in joined and "three" in joined and "four" in joined
     assert "one" not in joined and "five" not in joined
 
 
 def test_code_panel_missing_file_shows_error_line(tmp_path):
     panel = CodePanel(str(tmp_path / "nope.py"))
-    joined = "\n".join(strip_ansi(l) for l in render(panel).lines)
+    joined = "\n".join(strip_ansi(line) for line in render(panel).lines)
     assert "nope.py" in joined or "not found" in joined.lower()
 
 
@@ -54,7 +54,7 @@ def test_code_panel_falls_back_without_rich(tmp_path, monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", no_rich)
     panel = CodePanel(str(path), language="python")
-    joined = "\n".join(strip_ansi(l) for l in render(panel).lines)
+    joined = "\n".join(strip_ansi(line) for line in render(panel).lines)
     assert "plain-fallback" in joined
 
 
@@ -62,12 +62,12 @@ def test_code_panel_reloads_when_file_changes_and_refresh_enabled(tmp_path):
     path = tmp_path / "live.txt"
     path.write_text("before\n")
     panel = CodePanel(str(path), refresh=0.05, valign="top")
-    first = "\n".join(strip_ansi(l) for l in render(panel, tick=0).lines)
+    first = "\n".join(strip_ansi(line) for line in render(panel, tick=0).lines)
     assert "before" in first
     path.write_text("after\n")
     st = path.stat()
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
-    second = "\n".join(strip_ansi(l) for l in render(panel, tick=1).lines)
+    second = "\n".join(strip_ansi(line) for line in render(panel, tick=1).lines)
     assert "after" in second and "before" not in second
 
 

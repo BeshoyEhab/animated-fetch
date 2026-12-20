@@ -9,12 +9,13 @@ blocks). The same drawing code therefore works for a 20-column mug and a
 from __future__ import annotations
 
 import math
-from typing import Callable, Union
+from collections.abc import Callable
+from typing import cast
 
-from .color import RGB, lerp, nearest, sgr, sgr_update
+from .color import RGB, lerp, nearest, sgr_update
 
 ERASE = object()  # fill value that clears pixels instead of painting them
-Fill = Union[RGB, Callable[[float, float], object], object]
+Fill = RGB | Callable[[float, float], object] | object
 
 
 class Bitmap:
@@ -31,7 +32,7 @@ class Bitmap:
         return self.rows[int(v * self.height)][int(u * self.width)]
 
     @classmethod
-    def from_draw(cls, draw: Callable[["Canvas"], None], size: int = 64) -> "Bitmap":
+    def from_draw(cls, draw: Callable[[Canvas], None], size: int = 64) -> Bitmap:
         """Rasterize a vector drawing. The drawing uses a 0..100 coordinate box."""
         cv = Canvas(size, size, 100, 100)
         draw(cv)
@@ -71,9 +72,9 @@ class Canvas:
                 if c is ERASE:
                     row[i] = None
                 elif c is not None:
-                    row[i] = c
+                    row[i] = cast(RGB, c)
         else:
-            row[i0:i1 + 1] = [fill] * (i1 - i0 + 1)
+            row[i0:i1 + 1] = [cast(RGB, fill)] * (i1 - i0 + 1)
 
     def blend(self, i: int, j: int, color: RGB, alpha: float) -> None:
         if not (0 <= i < self.width and 0 <= j < self.height) or alpha <= 0.02:
@@ -166,9 +167,9 @@ def blit(rows: list[list[RGB | None]], bmp: Bitmap, x: float, y: float, w: float
     if not rows or w <= 0 or h <= 0:
         return
     height, width = len(rows), len(rows[0])
-    for j in range(max(0, int(math.floor(y))), min(height, int(math.ceil(y + h)))):
+    for j in range(max(0, math.floor(y)), min(height, math.ceil(y + h))):
         v = (j + 0.5 - y) / h
-        for i in range(max(0, int(math.floor(x))), min(width, int(math.ceil(x + w)))):
+        for i in range(max(0, math.floor(x)), min(width, math.ceil(x + w))):
             c = bmp.sample((i + 0.5 - x) / w, v)
             if c is None:
                 continue
@@ -210,7 +211,7 @@ def render_halfblocks(rows: list[list[RGB | None]], mode: str = "truecolor") -> 
     for y in range(0, len(rows), 2):
         top = rows[y]
         bot = rows[y + 1] if y + 1 < len(rows) else blank
-        out.append(_halfblock_row(zip(top, bot), quant, mode))
+        out.append(_halfblock_row(zip(top, bot, strict=True), quant, mode))
     return out
 
 

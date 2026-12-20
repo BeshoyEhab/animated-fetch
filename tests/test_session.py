@@ -44,12 +44,11 @@ def test_session_restores_terminal_on_sigterm():
         out = os.fdopen(os.dup(slave), "w", buffering=1)
         try:
             session = TerminalSession(inp, out)
-            with pytest.raises(SystemExit):
-                with session:
-                    assert termios.tcgetattr(slave) != old
-                    handler = signal.getsignal(signal.SIGTERM)
-                    assert callable(handler)
-                    handler(signal.SIGTERM, None)
+            with pytest.raises(SystemExit), session:
+                assert termios.tcgetattr(slave) != old
+                handler = signal.getsignal(signal.SIGTERM)
+                assert callable(handler)
+                handler(signal.SIGTERM, None)
             assert termios.tcgetattr(slave) == old
             assert signal.getsignal(signal.SIGTERM) is not handler
         finally:

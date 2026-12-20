@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..frame import Frame, Size, clip_text, pad_text, text_frame, visible_width, wrap_text
+from ..frame import Frame, Size, text_frame, visible_width, wrap_text
 from ..providers.base import InfoProvider
 from .base import RenderContext
 
@@ -35,9 +35,9 @@ class InfoPanel:
         if self.wrap:
             width = max(1, available.columns)
             wrapped = self._wrap_for(width)
-            cols = min(max((visible_width(l) for l in wrapped), default=0), width) if available.columns > 0 else 0
+            cols = min(max((visible_width(line) for line in wrapped), default=0), width) if available.columns > 0 else 0
             return Size(cols, len(wrapped))
-        return Size(max((visible_width(l) for l in lines), default=0), len(lines))
+        return Size(max((visible_width(line) for line in lines), default=0), len(lines))
 
     def start(self) -> None:
         self._load()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import os
 
-from ..frame import Frame, Size, strip_ansi, text_frame, visible_width
+from ..frame import Frame, Size, text_frame, visible_width
 from .base import RenderContext
 
 

@@ -1,4 +1,3 @@
-import io
 import subprocess
 import sys
 
@@ -30,14 +29,14 @@ def test_composed_frame_fits_terminal(cols, rows):
         p.start()
     lines = app.compose(plan, RenderContext(3, 0.3, 10), cols)
     assert len(lines) == plan.height <= rows - 1
-    assert max(visible_width(l) for l in lines) <= cols - 1
+    assert max(visible_width(line) for line in lines) <= cols - 1
 
 
 def test_info_text_is_centered_on_art_focus():
-    app, panels = make_app()
+    app, _ = make_app()
     plan = app.plan(Size(100, 30))
     lines = app.compose(plan, RenderContext(3, 0.3, 10), 100)
-    row = next(i for i, l in enumerate(lines) if "hello" in l)
+    row = next(i for i, line in enumerate(lines) if "hello" in line)
     assert abs(row - plan.height / 2) < plan.height * 0.25
 
 
@@ -71,7 +70,8 @@ def test_art_spec_resolution(tmp_path):
 def test_cli_list_and_once(capsys, monkeypatch):
     assert main(["--list"]) == 0
     assert "mug" in capsys.readouterr().out
-    monkeypatch.setenv("COLUMNS", "100"); monkeypatch.setenv("LINES", "30")
+    monkeypatch.setenv("COLUMNS", "100")
+    monkeypatch.setenv("LINES", "30")
     assert main(["--once", "--info", "echo hi", "-o", "view=top"]) == 0
 
 
@@ -229,8 +229,8 @@ def test_no_color_app_compose_and_cli_wiring(monkeypatch):
     plan = plain_app.plan(Size(100, 30))
     color_lines = app.compose(plan, RenderContext(3, 0.3, 10), 100)
     plain_lines = plain_app.compose(plan, RenderContext(3, 0.3, 10), 100)
-    assert any("\x1b[" in l for l in color_lines)
-    assert all("\x1b[" not in l for l in plain_lines)
+    assert any("\x1b[" in line for line in color_lines)
+    assert all("\x1b[" not in line for line in plain_lines)
 
     seen = []
 

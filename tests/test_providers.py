@@ -4,7 +4,6 @@ import pytest
 
 from animated_fetch.frame import sanitize_text
 from animated_fetch.providers.base import (
-    InfoProvider,
     ProviderChain,
     ProviderError,
 )
@@ -136,7 +135,7 @@ def test_command_panel_streams_lines_while_command_runs():
     try:
         panel.start()
         frame0 = panel.render(Size(30, 5), RenderContext(0, 0, 10))
-        text0 = "\n".join(strip_ansi(l) for l in frame0.lines)
+        text0 = "\n".join(strip_ansi(line) for line in frame0.lines)
         assert "first" in text0
         import time
         deadline = time.monotonic() + 2.0
@@ -144,7 +143,7 @@ def test_command_panel_streams_lines_while_command_runs():
         while time.monotonic() < deadline and "second" not in seen:
             time.sleep(0.05)
             frame = panel.render(Size(30, 5), RenderContext(1, 0.1, 10))
-            seen = "\n".join(strip_ansi(l) for l in frame.lines)
+            seen = "\n".join(strip_ansi(line) for line in frame.lines)
         assert "second" in seen
     finally:
         panel.stop()
@@ -163,7 +162,7 @@ def test_command_panel_renders_cursor_addressed_screen():
     try:
         panel.start()
         frame = panel.render(Size(20, 4), RenderContext(0, 0, 10))
-        rows = [strip_ansi(l) for l in frame.lines]
+        rows = [strip_ansi(line) for line in frame.lines]
         assert "hi" in rows[0]
         assert "world" in rows[1]
     finally:

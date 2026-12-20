@@ -5,7 +5,7 @@ from animated_fetch.frame import Size, visible_width
 from animated_fetch.logos import available_logos, get_logo, register_logo
 from animated_fetch.panels.base import RenderContext
 from animated_fetch.panels.scene import EggRule, ScenePanel
-from animated_fetch.scene import available_scenes, make_scene, register_scene, Scene
+from animated_fetch.scene import Scene, available_scenes, make_scene, register_scene
 
 
 def ctx(t=0.0):
@@ -37,8 +37,8 @@ def test_mug_renders_at_any_size_within_its_rectangle(view, cols, rows):
     panel.preferred_size(Size(cols, rows))
     frame = panel.render(Size(cols, rows), ctx(1.5))
     assert len(frame.lines) == rows
-    assert all(visible_width(l) == cols for l in frame.lines)
-    assert any("▀" in l or "█" in l or "▄" in l for l in frame.lines)
+    assert all(visible_width(line) == cols for line in frame.lines)
+    assert any("▀" in line or "█" in line or "▄" in line for line in frame.lines)
 
 
 def test_side_view_has_no_coffee_but_angled_does():
@@ -69,11 +69,15 @@ def test_easter_egg_triggers_by_size_and_roll():
     always = [EggRule(100, 50, "water-tank", 1.0)]
     never = [EggRule(100, 50, "water-tank", 0.0)]
     panel = ScenePanel("mug", eggs=always)
-    panel.preferred_size(Size(60, 20)); assert panel.active == "mug"
-    panel.preferred_size(Size(150, 60)); assert panel.active == "water-tank"
-    panel.preferred_size(Size(60, 20)); assert panel.active == "mug"
+    panel.preferred_size(Size(60, 20))
+    assert panel.active == "mug"
+    panel.preferred_size(Size(150, 60))
+    assert panel.active == "water-tank"
+    panel.preferred_size(Size(60, 20))
+    assert panel.active == "mug"
     quiet = ScenePanel("mug", eggs=never)
-    quiet.preferred_size(Size(150, 60)); assert quiet.active == "mug"
+    quiet.preferred_size(Size(150, 60))
+    assert quiet.active == "mug"
     assert ScenePanel("mug", eggs=False, force_egg="water-tank").preferred_size(Size(60, 30)).columns > 0
 
 
@@ -138,7 +142,7 @@ def test_custom_scene_registration_and_panel_use():
         def draw(self, cv, tick):
             cv.ellipse(5, 5, 3, 3, (255, 255, 255))
     frame = ScenePanel("test-dot", eggs=False).render(Size(10, 5), ctx())
-    assert any("█" in l for l in frame.lines)
+    assert any("█" in line for line in frame.lines)
 
 
 def test_mug_seed_makes_steam_reproducible():
@@ -175,7 +179,7 @@ def test_top_view_handle_is_solid():
 def test_top_view_latte_art_preserves_logo_details():
     _, plain = _top_canvas("none")
     _, art = _top_canvas("python")
-    changed = {tuple(y) for a, b in zip(plain.rows, art.rows) for x, y in zip(a, b) if x != y and y is not None}
+    changed = {tuple(y) for a, b in zip(plain.rows, art.rows, strict=True) for x, y in zip(a, b, strict=True) if x != y and y is not None}
     assert len(changed) >= 3
     lums = [sum(c) / 3 for c in changed]
     assert max(lums) - min(lums) >= 120

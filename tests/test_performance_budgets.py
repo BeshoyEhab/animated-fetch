@@ -1,0 +1,47 @@
+"""Performance regression budgets for the hot rendering paths.
+
+The budgets are deliberately generous (CI runners are slow) but still catch
+order-of-magnitude regressions such as losing a cache or redrawing every logo.
+"""
+
+from __future__ import annotations
+
+import statistics
+import time
+
+from animated_fetch.canvas import Canvas
+from animated_fetch.frame import Size
+from animated_fetch.panels.base import RenderContext
+from animated_fetch.panels.scene import ScenePanel
+
+FRAME_BUDGET_SECONDS = 0.15
+CANVAS_BUDGET_SECONDS = 0.10
+
+
+def _median_seconds(call, repeats: int = 7) -> float:
+    timings = []
+    for index in range(repeats):
+        start = time.perf_counter()
+        call(index)
+        timings.append(time.perf_counter() - start)
+    return statistics.median(timings)
+
+
+def test_warm_scene_frame_stays_within_budget():
+    panel = ScenePanel("mug", eggs=False, seed=1, max_scale=None, color="truecolor")
+    panel.render(Size(80, 24), RenderContext(0, 0.0, 10))       # warm caches
+    elapsed = _median_seconds(
+        lambda index: panel.render(Size(80, 24), RenderContext(10 + index, 1.0 + index / 10, 10))
+    )
+    assert elapsed < FRAME_BUDGET_SECONDS, f"warm mug frame took {elapsed * 1000:.1f} ms"
+
+
+def test_dense_canvas_drawing_stays_within_budget():
+    def draw(_index: int) -> None:
+        cv = Canvas(200, 120, 100, 60)
+        for k in range(50):
+            cv.ellipse(50, 30, 10, 5, (k * 3 % 255, 120, 200))
+        cv.glow(50, 30, 20, 10, (255, 255, 255), 0.4)
+
+    elapsed = _median_seconds(draw, repeats=5)
+    assert elapsed < CANVAS_BUDGET_SECONDS, f"dense canvas took {elapsed * 1000:.1f} ms"

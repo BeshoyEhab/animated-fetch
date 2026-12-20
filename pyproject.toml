@@ -35,7 +35,7 @@ Issues = "https://github.com/BeshoyEhab/animated-fetch/issues"
 media = ["Pillow>=10"]
 unicode = ["wcwidth>=0.2"]
 code = ["rich>=13"]
-dev = ["pytest>=8", "Pillow>=10"]
+dev = ["pytest>=8", "Pillow>=10", "ruff>=0.8", "mypy>=1.11", "pre-commit>=3", "build>=1", "twine>=5"]
 
 [project.scripts]
 animated-fetch = "animated_fetch.cli:main"
@@ -52,3 +52,23 @@ animated_fetch = ["man/*.1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["animated_fetch"]
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["PIL.*", "rich.*", "wcwidth.*"]
+ignore_missing_imports = true

@@ -1,7 +1,8 @@
 """Scenes: animated drawings that know nothing about terminals.
 
 A scene declares a world size and draws itself onto a Canvas. It advances on a
-fixed 10 Hz simulation clock (`step`), no matter how fast frames are drawn.
+fixed 10 Hz simulation clock (`step`, overridable per scene with ``sim_hz``),
+no matter how fast frames are drawn.
 Third-party packages register scenes through the ``animated_fetch.scenes``
 entry-point group (see the animated-fetch-gallery repo).
 """
@@ -10,11 +11,13 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
+import math
 import os
 import re
+from collections.abc import Callable, Mapping
 from importlib import metadata
 from pathlib import Path
-from typing import Callable
+from typing import ClassVar
 
 from .canvas import Canvas
 
@@ -83,6 +86,8 @@ def _load_user_scenes() -> None:
         before = set(_SCENES)
         try:
             spec = importlib.util.spec_from_file_location(f"animated_fetch_user_{path.stem}", path)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"cannot load {path}")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         except Exception as exc:  # a typo in your scene must not break the prompt
@@ -101,13 +106,13 @@ class Scene:
     min_scale: float = 0.5        # smaller than this -> panel hides the scene
     sim_hz: float | None = None   # optional simulation rate override (default: SIM_HZ)
     description: str = ""         # shown by --list
-    options: dict[str, str] = {}  # option name -> short value hint, shown by --list
+    options: ClassVar[dict[str, str]] = {}  # option name -> short value hint, shown by --list
 
     def reset(self) -> None:
         """Called before the first frame and whenever the scene is re-created."""
 
     def step(self, tick: int) -> None:
-        """Advance the simulation by one 10 Hz tick."""
+        """Advance the simulation by one tick (10 Hz unless ``sim_hz`` overrides it)."""
 
     def draw(self, cv: Canvas, tick: int) -> None:
         raise NotImplementedError
@@ -214,6 +219,7 @@ def scene_info(name: str) -> dict:
     if not description:
         doc = inspect.getdoc(factory) or ""
         description = doc.splitlines()[0] if doc else ""
+    params: Mapping[str, inspect.Parameter]
     if cls is not None:
         try:
             params = inspect.signature(cls.__init__).parameters
@@ -249,7 +255,7 @@ def scene_sim_hz(scene: Scene) -> float:
     value = getattr(scene, "sim_hz", None)
     if value is None:
         return float(SIM_HZ)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise ValueError("scene sim_hz must be a positive number")
     return float(value)
 

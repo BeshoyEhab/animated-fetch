@@ -13,11 +13,13 @@ LV = (0, 95, 135, 175, 215, 255)
 def nearest(rgb: RGB) -> int:
     """Closest xterm-256 color number for an (r, g, b) tuple."""
     ci = [min(range(6), key=lambda i: abs(LV[i] - v)) for v in rgb]
-    cube = tuple(LV[i] for i in ci)
+    cube: RGB = (LV[ci[0]], LV[ci[1]], LV[ci[2]])
     gi = min(23, max(0, round((sum(rgb) / 3 - 8) / 10)))
-    gray = (8 + 10 * gi,) * 3
-    d = lambda p: sum((p[i] - rgb[i]) ** 2 for i in range(3))
-    return 16 + 36 * ci[0] + 6 * ci[1] + ci[2] if d(cube) <= d(gray) else 232 + gi
+    gray: RGB = (8 + 10 * gi, 8 + 10 * gi, 8 + 10 * gi)
+    def distance(p: RGB) -> int:
+        return sum((p[i] - rgb[i]) ** 2 for i in range(3))
+
+    return 16 + 36 * ci[0] + 6 * ci[1] + ci[2] if distance(cube) <= distance(gray) else 232 + gi
 
 
 def lerp(a: RGB, b: RGB, k: float) -> RGB:

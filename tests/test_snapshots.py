@@ -1,8 +1,4 @@
-"""Golden frame snapshots for built-in scenes.
-
-Run ``UPDATE_SNAPSHOTS=1 python -m pytest tests/test_snapshots.py`` after an
-intentional visual change, then review the snapshot diff before committing it.
-"""
+"""Golden frame snapshots; regenerate with ``UPDATE_SNAPSHOTS=1 python -m pytest tests/test_snapshots.py``."""
 
 from __future__ import annotations
 

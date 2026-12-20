@@ -23,8 +23,7 @@ Put it in `~/.config/fish/config.fish` (or your shell rc) to run on every new te
 
 ## Demo
 
-A 24x80 asciinema recording lives in [`demo/demo.cast`](demo/demo.cast). Replay it with
-`asciinema play demo/demo.cast`, or record a fresh one with `scripts/record-demo.sh`.
+`asciinema play demo/demo.cast` replays the 80x24 recording. Re-record with `scripts/record-demo.sh`.
 
 ## Use it
 
@@ -57,9 +56,9 @@ Install **animated-fetch-gallery** to get more scenes (language-logo mugs, OS lo
 The wavy lines above the mug are **steam** from the coffee (a small particle simulation, not a drawing).
 A real camera sees only one of two things:
 
-* **Side view** — you can't see into the cup, so there is *no coffee surface* and the rim is a flat line. Steam rises above it.
-* **Top view** — you look straight down: round rim, round coffee, steam drifting toward you, and the logo becomes **latte art** (the only place a logo is visible from above).
-* **Angled** — the in-between: elliptical rim, coffee visible, steam rising.
+* **Side view**: you can't see into the cup, so there is *no coffee surface* and the rim is a flat line. Steam rises above it.
+* **Top view**: you look straight down: round rim, round coffee, steam drifting toward you, and the logo becomes **latte art** (the only place a logo is visible from above).
+* **Angled**: the in-between: elliptical rim, coffee visible, steam rising.
 
 `-o view=side|angled|top` chooses. (The old hand-drawn sprite showed a dark band at the rim, which mixed both views; it is still available as `--art mug-classic`.)
 

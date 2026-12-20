@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+from typing import Any
 
 from .frame import Size
 from .panels.scene import ScenePanel
@@ -22,9 +23,10 @@ def coerce(value: str):
     return {"true": True, "false": False}.get(value.lower(), value)
 
 
-def frames(scene: str, cols: int, rows: int, n: int, zoom: int, opts: dict):
+def frames(scene: str, cols: int, rows: int, n: int, zoom: int, opts: dict[str, Any]):
     from PIL import Image
-    panel = ScenePanel(scene, eggs=False, **{"max_scale": None, **opts})
+    kw: dict[str, Any] = {"max_scale": None, **opts}
+    panel = ScenePanel(scene, eggs=False, **kw)
     size = Size(cols, rows)
     resample = Image.Resampling.NEAREST
     for k in range(n):

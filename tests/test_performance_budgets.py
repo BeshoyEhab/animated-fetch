@@ -1,8 +1,4 @@
-"""Performance regression budgets for the hot rendering paths.
-
-The budgets are deliberately generous (CI runners are slow) but still catch
-order-of-magnitude regressions such as losing a cache or redrawing every logo.
-"""
+"""Rendering performance budgets."""
 
 from __future__ import annotations
 

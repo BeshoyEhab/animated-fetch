@@ -1,5 +1,5 @@
 #!/bin/sh
-# Record demo/demo.cast (requires asciinema and an installed animated-fetch).
+# Record demo/demo.cast (needs asciinema and the package installed).
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p demo

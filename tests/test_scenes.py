@@ -1,6 +1,6 @@
 import pytest
 
-from animated_fetch.canvas import Bitmap
+from animated_fetch.canvas import Bitmap, Canvas
 from animated_fetch.frame import Size, visible_width
 from animated_fetch.logos import available_logos, get_logo, register_logo
 from animated_fetch.panels.base import RenderContext
@@ -47,6 +47,81 @@ def test_side_view_has_no_coffee_but_angled_does():
         cv = panel.build_canvas(Size(60, 30), 0)
         return any(c and c[0] > 90 and c[1] < 90 and c[2] < 70 for row in cv.rows for c in row)
     assert not has_brown("side") and has_brown("angled")
+
+
+def _mug_frame(view, tick, *, logo="none", steam=False, seed=1, cols=64, rows=60):
+    scene = make_scene("mug", view=view, logo=logo, steam=steam, seed=seed)
+    cv = Canvas(cols, rows, scene.width, scene.height)
+    scene.draw(cv, tick)
+    return scene, cv
+
+
+def test_mug_liquid_rocks_even_without_steam():
+    for view in ("angled", "top"):
+        scene_a, a = _mug_frame(view, 0)
+        _, b = _mug_frame(view, 14)
+        if view == "angled":
+            cx, cy, rx, ry = 12.0, scene_a.rim_y + 0.45, 9.1, 2.1
+        else:
+            cx, cy, rx, ry = 14.2, 15.0, 8.0, 8.0
+        changed = 0
+        for j, row in enumerate(a.rows):
+            for i, c in enumerate(row):
+                wx, wy = (i + 0.5) / a.sx, (j + 0.5) / a.sy
+                if ((wx - cx) / rx) ** 2 + ((wy - cy) / ry) ** 2 <= 1.0 and c != b.rows[j][i]:
+                    changed += 1
+        assert changed >= 8, (view, changed)
+
+
+def test_mug_liquid_is_deterministic_and_seed_independent():
+    for view in ("angled", "top"):
+        frames = []
+        for seed in (1, 99, None):
+            scene = make_scene("mug", view=view, logo="python", steam=False, seed=seed)
+            cv = Canvas(64, 60, scene.width, scene.height)
+            scene.draw(cv, 13)
+            frames.append(cv.rows)
+        assert frames[0] == frames[1] == frames[2], view
+
+
+def test_mug_coffee_stays_inside_the_rim_through_the_wobble():
+    for view in ("angled", "top"):
+        for cols, rows in ((24, 20), (64, 60), (160, 160)):
+            for tick in range(0, 56, 7):
+                scene, cv = _mug_frame(view, tick, cols=cols, rows=rows)
+                brown = []
+                for j, row in enumerate(cv.rows):
+                    for i, c in enumerate(row):
+                        if c and c[0] > c[1] + 8 and c[1] > c[2] + 5:
+                            brown.append(((i + 0.5) / cv.sx, (j + 0.5) / cv.sy))
+                assert brown, (view, cols, rows, tick)
+                if view == "top":
+                    assert all((x - 14.2) ** 2 + (y - 15.0) ** 2 <= 8.1 ** 2 for x, y in brown)
+                else:
+                    cy = scene.rim_y + 0.2
+                    assert all(((x - 12.0) / 9.65) ** 2 + ((y - cy) / 2.55) ** 2 <= 1.0
+                               for x, y in brown), (cols, rows, tick)
+
+
+def test_top_view_latte_art_follows_the_liquid_and_stays_readable():
+    def logo_mask(tick):
+        _, plain = _mug_frame("top", tick)
+        _, art = _mug_frame("top", tick, logo="python")
+        return {
+            (i, j): art.rows[j][i]
+            for j, row in enumerate(art.rows)
+            for i, c in enumerate(row)
+            if c != plain.rows[j][i]
+            and abs((i + 0.5) / art.sx - 14.2) <= 5.7
+            and abs((j + 0.5) / art.sy - 15.0) <= 5.7
+        }
+
+    first, later = logo_mask(0), logo_mask(15)
+    assert first and later
+    assert set(first) != set(later) or any(first[p] != later[p] for p in set(first) & set(later))
+    for mask in (first, later):
+        lums = [sum(c) / 3 for c in mask.values()]
+        assert max(lums) - min(lums) >= 20
 
 
 def test_scale_grows_with_available_space():

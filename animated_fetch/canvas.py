@@ -147,15 +147,20 @@ class Canvas:
 
     def bitmap(self, bmp: Bitmap, x: float, y: float, w: float, h: float,
                u_map: Callable[[float], float] | None = None,
-               post: Callable[[RGB, float, float], RGB] | None = None) -> None:
-        """Draw a bitmap into a world rectangle. `post(color, wx, wy)` can tint each pixel."""
+               post: Callable[[RGB, float, float], RGB] | None = None,
+               warp: Callable[[float, float], tuple[float, float]] | None = None) -> None:
+        """Draw a bitmap into a world rectangle. `post(color, wx, wy)` can tint each pixel.
+
+        `warp(u, v)` can displace sampling coordinates before `u_map` is applied.
+        """
         X, Y, Wp, Hp = x * self.sx, y * self.sy, w * self.sx, h * self.sy
         for j in range(max(0, math.ceil(Y - 0.5)), min(self.height - 1, math.floor(Y + Hp - 0.5)) + 1):
             v = (j + 0.5 - Y) / Hp
             row = self.rows[j]
             for i in range(max(0, math.ceil(X - 0.5)), min(self.width - 1, math.floor(X + Wp - 0.5)) + 1):
                 u = (i + 0.5 - X) / Wp
-                c = bmp.sample(u_map(u) if u_map else u, v)
+                su, sv = warp(u, v) if warp else (u, v)
+                c = bmp.sample(u_map(su) if u_map else su, sv)
                 if c is None:
                     continue
                 row[i] = post(c, (i + 0.5) / self.sx, (j + 0.5) / self.sy) if post else c

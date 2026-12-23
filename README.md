@@ -57,8 +57,8 @@ The wavy lines above the mug are **steam** from the coffee (a small particle sim
 A real camera sees only one of two things:
 
 * **Side view**: you can't see into the cup, so there is *no coffee surface* and the rim is a flat line. Steam rises above it.
-* **Top view**: you look straight down: round rim, round coffee, steam drifting toward you, and the logo becomes **latte art** (the only place a logo is visible from above).
-* **Angled**: the in-between: elliptical rim, coffee visible, steam rising.
+* **Top view**: you look straight down: round rim, round coffee that gently ripples, steam drifting toward you, and the logo becomes **latte art** that follows the liquid (the only place a logo is visible from above).
+* **Angled**: the in-between: elliptical rim, coffee visible with soft rocking ripples and moving highlights, steam rising.
 
 `-o view=side|angled|top` chooses. (The old hand-drawn sprite showed a dark band at the rim, which mixed both views; it is still available as `--art mug-classic`.)
 

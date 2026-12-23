@@ -44,6 +44,13 @@ def test_bitmap_samples_and_transparency():
     assert cv.rows[0][0] == (1, 1, 1) and cv.rows[0][3] is None
 
 
+def test_bitmap_warp_callback_remaps_sampling():
+    bmp = Bitmap([[(255, 0, 0), (0, 255, 0)], [(0, 0, 255), (255, 255, 0)]])
+    cv = Canvas(2, 2, 2, 2)
+    cv.bitmap(bmp, 0, 0, 2, 2, warp=lambda u, v: (1.0 - u, 1.0 - v))
+    assert cv.rows == [[(255, 255, 0), (0, 0, 255)], [(0, 255, 0), (255, 0, 0)]]
+
+
 def test_halfblock_render_modes_and_widths():
     rows = [[(255, 0, 0), None], [(255, 0, 0), (0, 255, 0)]]
     tc = render_halfblocks(rows, "truecolor")

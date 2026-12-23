@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Callable
 from typing import ClassVar
 
 from ..canvas import Bitmap, Canvas
@@ -67,6 +68,7 @@ def ceramic(u: float) -> RGB:
 
 class MugScene(Scene):
     accepts_logo = True
+    LIQUID_PERIOD = 56
     description = "A ceramic mug that draws itself at any size, with steam and an optional logo"
     options: ClassVar[dict[str, str]] = {
         "view": "side | angled | top",
@@ -173,7 +175,9 @@ class MugScene(Scene):
         else:
             cv.ellipse(cx, y0, bw, ry, self._shader((cx - bw, y0 - ry, 2 * bw, 2 * ry), rim_col, pos, y0))
             cv.ellipse(cx, y0 + 0.2, bw - 0.9, ry - 0.7, (150, 150, 150))
-            cv.ellipse(cx, y0 + 0.5, bw - 1.4, ry - 1.1, self._coffee_shader())
+            phase = self._liquid_phase()
+            cv.ellipse(cx + 0.24 * math.sin(phase), y0 + 0.5 - 0.04 * math.cos(phase),
+                       bw - 1.4, ry - 1.1, self._coffee_shader())
         # logo, squeezed a little toward the edges like it is wrapped around a cylinder
         if self.logo is not None:
             size = min(11.5, (y1 - y0) * 0.72)
@@ -208,12 +212,36 @@ class MugScene(Scene):
                 cv.rect(ax - 0.5, ay + k - 0.5, 1, 1, col)
                 cv.rect(ax - 0.5, ay - k - 0.5, 1, 1, col)
 
-    @staticmethod
-    def _coffee_shader():
-        def shader(u: float, v: float):
+    def _liquid_phase(self) -> float:
+        return (self.tick % self.LIQUID_PERIOD) * math.tau / self.LIQUID_PERIOD
+
+    def _liquid_warp(self, u: float, v: float) -> tuple[float, float]:
+        phase = self._liquid_phase()
+        du, dv = u - 0.5, v - 0.5
+        r = math.hypot(du, dv)
+        scale = 1.0 + 0.018 * math.sin(10.0 * r - phase)
+        angle = 0.045 * math.sin(phase)
+        ca, sa = math.cos(angle), math.sin(angle)
+        return (0.5 + scale * (du * ca - dv * sa),
+                0.5 + scale * (du * sa + dv * ca))
+
+    def _coffee_shader(self) -> Callable[[float, float], RGB]:
+        phase = self._liquid_phase()
+        hx = 0.3 + 0.04 * math.sin(phase)
+        hy = 0.35 + 0.03 * math.cos(phase)
+
+        def shader(u: float, v: float) -> RGB:
             d = math.hypot(u - 0.5, v - 0.5) * 2
             c = lerp((56, 34, 24), (120, 80, 52), _smooth(0.55, 1.0, d))
-            return lerp(c, (170, 120, 80), 0.5 * _smooth(0.45, 0.2, math.hypot(u - 0.3, v - 0.35)))
+            c = lerp(c, (170, 120, 80), 0.5 * _smooth(0.45, 0.2, math.hypot(u - hx, v - hy)))
+            for ring_index in range(2):
+                age = (phase / math.tau + 0.5 * ring_index) % 1.0
+                if age <= 0.0 or age >= 1.0:
+                    continue
+                radius = 0.18 + 0.72 * age
+                ring = math.exp(-((d - radius) / 0.05) ** 2)
+                c = lerp(c, (170, 120, 80), 0.16 * ring * math.sin(math.pi * age))
+            return c
         return shader
 
     def _draw_top(self, cv: Canvas) -> None:
@@ -232,7 +260,8 @@ class MugScene(Scene):
         if self.logo is not None:                     # logo as latte art: only visible from above
             size = 11.0
             cv.bitmap(self.logo, cx - size / 2, cy - size / 2, size, size,
-                      post=lambda c, wx, wy: self.latte_palette.get(c, CREAM))
+                      post=lambda c, wx, wy: self.latte_palette.get(c, CREAM),
+                      warp=self._liquid_warp)
         for p in self.puffs:                          # steam drifting up toward the camera
             life = p["age"] / p["life"]
             r = 1.5 + 5.5 * life

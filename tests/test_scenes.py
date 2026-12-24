@@ -116,12 +116,14 @@ def test_top_view_latte_art_follows_the_liquid_and_stays_readable():
             and abs((j + 0.5) / art.sy - 15.0) <= 5.7
         }
 
-    first, later = logo_mask(0), logo_mask(15)
-    assert first and later
-    assert set(first) != set(later) or any(first[p] != later[p] for p in set(first) & set(later))
-    for mask in (first, later):
+    masks = [logo_mask(tick) for tick in (0, 7, 15, 22, 29, 43)]
+    assert all(masks)
+    first = masks[0]
+    assert any(set(mask) != set(first) or any(mask[p] != first[p] for p in set(mask) & set(first))
+               for mask in masks[1:])
+    for mask in masks:
         lums = [sum(c) / 3 for c in mask.values()]
-        assert max(lums) - min(lums) >= 20
+        assert max(lums) - min(lums) >= 120
 
 
 def test_scale_grows_with_available_space():

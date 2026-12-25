@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -57,3 +59,33 @@ def test_core_readme_and_release_runbook_are_pypi_ready():
     assert "publish.yml" in runbook
     assert "Repository: `animated-fetch`" in runbook
     assert "Environment name: `pypi`" in runbook
+
+
+def test_release_tag_checker_accepts_current_version_and_rejects_mismatch():
+    script = ROOT / "scripts" / "check_release.py"
+    assert script.exists()
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    ok = subprocess.run([sys.executable, str(script), f"v{version}"], capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
+    bad = subprocess.run([sys.executable, str(script), "v999.0.0"], capture_output=True, text=True)
+    assert bad.returncode == 1
+    assert "does not match package version" in bad.stderr
+
+
+def test_publish_workflow_uses_tag_trusted_publishing_and_changelog_release():
+    workflow = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+    assert "tags:" in workflow and '- "v*"' in workflow
+    assert "workflow_dispatch" not in workflow
+    assert "python scripts/check_release.py" in workflow
+    assert "python -m ruff check animated_fetch tests" in workflow
+    assert "python -m mypy animated_fetch" in workflow
+    assert "python -m pytest -q" in workflow
+    assert "python -m build" in workflow
+    assert "python -m twine check dist/*" in workflow
+    assert "pypa/gh-action-pypi-publish@release/v1" in workflow
+    assert "id-token: write" in workflow
+    assert "name: pypi" in workflow
+    assert "https://pypi.org/p/animated-fetch" in workflow
+    assert "CHANGELOG.md" in workflow
+    assert "gh release create" in workflow
+    assert "password:" not in workflow and "PYPI_API_TOKEN" not in workflow

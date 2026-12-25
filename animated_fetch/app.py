@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import statistics
 import sys
 import time
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .frame import Frame, Size, clip_text, pad_text, strip_ansi
+from .graphics import MAX_DETAIL, MIN_DETAIL, Graphics, Image, to_blocks
 from .layout import LayoutNode, Leaf, Rect, Split, allocate_layout, parse_layout, preferred_layout_size
 from .panels.base import Panel, RenderContext
 from .session import TerminalSession
@@ -27,10 +29,14 @@ class Plan:
 class App:
     def __init__(self, panels: dict[str, Panel], layout: dict | None = None, gap: int = 3, fps: int = 10,
                  once: bool = False, debug: bool = False, errors: list[str] | None = None,
-                 no_color: bool = False, greet: float | None = None) -> None:
+                 no_color: bool = False, greet: float | None = None, images: bool = False) -> None:
         self.panels, self.gap, self.fps, self.once, self.debug = panels, gap, max(1, fps), once, debug
         self.no_color = no_color
         self.greet = greet      # seconds to play before leaving the terminal to the shell; None = until a key
+        self.images = images and not no_color       # placeholders need their color to show the image
+        self.detail = MAX_DETAIL
+        self._costs: list[float] = []
+        self._shown: tuple[Image, ...] = ()
         self.errors = errors if errors is not None else []
         self.paused = False
         self.help_visible = False
@@ -77,6 +83,7 @@ class App:
             frames[name] = self.panels[name].render(Size(rect.columns, rect.rows), ctx)
         if self.tree is None and "art" in frames and "info" in frames:
             frames["info"] = self._align_info(plan, frames)
+        self._shown = tuple(image for frame in frames.values() for image in frame.images)
         for name, frame in frames.items():
             rect = plan.rects[name]
             for k, line in enumerate(frame.lines[: rect.rows]):
@@ -110,6 +117,24 @@ class App:
         lines = [blank] * top + body + [blank] * (info.height - top - len(body))
         return Frame(info.width, info.height, lines)
 
+    # ---- image detail ----
+    def _reset_detail(self) -> None:
+        self.detail = MAX_DETAIL
+        self._costs.clear()
+
+    def note_cost(self, seconds: float) -> None:
+        """Lower the image detail when frames take more than half their time, so animation stays smooth."""
+        if any(getattr(panel, "fading", False) for panel in self.panels.values()):
+            return
+        self._costs.append(seconds)
+        if len(self._costs) < 5:
+            return
+        if statistics.median(self._costs) > 0.5 / self.fps and self.detail > MIN_DETAIL:
+            self.detail -= 1
+            self._costs.clear()
+        else:
+            self._costs.pop(0)
+
     # ---- interactive keys ----
     def _scene_panel(self) -> Any | None:
         art = self.panels.get("art")
@@ -123,7 +148,7 @@ class App:
 
     def save_screenshot(self, lines: list[str] | None = None) -> str:
         """Write the current frame (with ANSI colours) to animated-fetch-*.ansi."""
-        lines = self._last_lines if lines is None else lines
+        lines = to_blocks(self._last_lines if lines is None else lines, self._shown)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         base = f"animated-fetch-{stamp}"
         path = Path(f"{base}.ansi")
@@ -155,6 +180,7 @@ class App:
                     self._set_status(f"scene switch failed: {exc}")
                 else:
                     self._set_status(f"scene: {name}")
+                    self._reset_detail()
             return True
         if k in ("s", "S"):
             try:
@@ -191,6 +217,8 @@ class App:
             for p in self.panels.values():
                 p.start()
             term.reserve(plan.height)
+            use_images = self.images and term.interactive
+            cell = term.cell_size() if use_images else (0, 0)
             tick, elapsed = 0, 0.0
             started = last = time.monotonic()
             try:
@@ -198,17 +226,26 @@ class App:
                     current_size = self._size()
                     if current_size != size:
                         size, plan = current_size, self.plan(current_size)
+                        if use_images:
+                            cell = term.cell_size()
+                            self._reset_detail()
                         resize = getattr(term, "resize", None)
                         if resize is not None:
                             resize(plan.height)
                         else:
                             term.clear(plan.height)
                     t0 = time.monotonic()
-                    ctx = RenderContext(tick, elapsed, self.fps, self.paused)
+                    graphics = Graphics(self.detail, *cell) if use_images else None
+                    ctx = RenderContext(tick, elapsed, self.fps, self.paused, graphics)
                     lines = self.compose(plan, ctx, size.columns)
                     lines = self.decorate(lines, max(0, size.columns - 1), t0)
                     self._last_lines = lines
-                    term.draw(lines, plan.height)
+                    if use_images:
+                        term.draw(lines, plan.height, self._shown)
+                        if not self.paused:
+                            self.note_cost(time.monotonic() - t0)
+                    else:
+                        term.draw(lines, plan.height)
                     if not term.interactive or self.once:
                         break
                     was_paused = self.paused

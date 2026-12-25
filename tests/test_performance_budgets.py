@@ -7,6 +7,7 @@ import time
 
 from animated_fetch.canvas import Canvas
 from animated_fetch.frame import Size
+from animated_fetch.graphics import Graphics
 from animated_fetch.panels.base import RenderContext
 from animated_fetch.panels.scene import ScenePanel
 
@@ -30,6 +31,14 @@ def test_warm_scene_frame_stays_within_budget():
         lambda index: panel.render(Size(80, 24), RenderContext(10 + index, 1.0 + index / 10, 10))
     )
     assert elapsed < FRAME_BUDGET_SECONDS, f"warm mug frame took {elapsed * 1000:.1f} ms"
+
+
+def test_warm_sharp_frame_stays_within_budget():
+    panel = ScenePanel("mug", eggs=False, seed=1, color="truecolor")
+    elapsed = _median_seconds(
+        lambda index: panel.render(Size(80, 24), RenderContext(index, 1.0 + index / 10, 10, graphics=Graphics()))
+    )
+    assert elapsed < FRAME_BUDGET_SECONDS, f"sharp mug frame took {elapsed * 1000:.1f} ms"
 
 
 def test_dense_canvas_drawing_stays_within_budget():

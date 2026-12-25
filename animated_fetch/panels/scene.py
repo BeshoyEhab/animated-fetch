@@ -9,6 +9,7 @@ from typing import Any
 from ..canvas import Bitmap, Canvas, render_halfblocks
 from ..color import detect_mode, lerp, scale
 from ..frame import Frame, Size, blank_frame
+from ..graphics import DIACRITICS, Graphics, Image, ImageSlot, pack_rgba
 from ..logos import resolve_logo
 from ..scene import Scene, available_scenes, make_scene, scene_sim_hz
 from .base import RenderContext
@@ -66,6 +67,8 @@ class ScenePanel:
         self._clock_start: float | None = 0.0
         self.focus_row = 0
         self._cap_rows = 0
+        self._cells = (0, 0)            # size on screen: columns, half rows
+        self._slot = ImageSlot()
 
     def _scene_opts(self, opts: dict) -> dict:
         return {**opts, "seed": self.seed} if self.seed is not None else opts
@@ -215,12 +218,17 @@ class ScenePanel:
 
     def _draw_canvas(self, pw: int, ph: int) -> Canvas:
         cv = self._paint(self.scene, self._watermark, self.internal_tick, pw, ph)
-        self.focus_row = self._focus_in(cv)
+        self.focus_row = self._focus_in_cells()
         return cv
 
-    def _focus_in(self, cv: Canvas) -> int:
+    def _focus_in_cells(self) -> int:
         focus = self.scene.focus_y if self.scene.focus_y is not None else self.scene.height / 2
-        return int(focus * cv.sy) // 2
+        return int(focus * (self._cells[1] / self.scene.height)) // 2
+
+    @property
+    def fading(self) -> bool:
+        """A scene change is being crossfaded, which draws two scenes per frame."""
+        return self._fade_scene is not None
 
     def _fade_frame(self, pw: int, ph: int, elapsed: float) -> tuple[Canvas, float] | None:
         if self._fade_scene is None:
@@ -256,12 +264,17 @@ class ScenePanel:
             out.append(row)
         return out
 
-    def build_canvas(self, size: Size, elapsed: float) -> Canvas | None:
+    def build_canvas(self, size: Size, elapsed: float, graphics: Graphics | None = None,
+                     blend: bool = True) -> Canvas | None:
+        """Draw the current frame: one pixel per column, or more when *graphics* is given."""
         self._select(size)
         fit = self._fit(size)
         if fit is None:
             return None
         _, pw, ph = fit
+        self._cells = (pw, ph)
+        if graphics is not None:
+            pw, ph = graphics.pixels(pw, ph // 2)
         dims = (pw, ph)
         if dims != self._dims:
             # A resize keeps the scene and its simulation tick, but old pixels
@@ -285,7 +298,7 @@ class ScenePanel:
             self._sim_canvas = self._draw_canvas(pw, ph)
         self._has_rendered = True
 
-        if self._prev_rows is not None:
+        if blend and self._prev_rows is not None:
             alpha = min(1.0, max(0.0, local * hz - target))
             rows = self._blend_rows(self._prev_rows, self._sim_canvas.rows, alpha)
         else:
@@ -301,15 +314,24 @@ class ScenePanel:
         return cv
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
-        cv = self.build_canvas(size, ctx.elapsed)
+        graphics = getattr(ctx, "graphics", None) if size.rows <= len(DIACRITICS) else None
+        # sharp frames are costly, and at the simulation rate there is nothing to blend between steps
+        blend = graphics is None or ctx.fps > scene_sim_hz(self.scene)
+        cv = self.build_canvas(size, ctx.elapsed, graphics, blend)
         if cv is None:
             return blank_frame(size.columns, size.rows)
-        lines = render_halfblocks(cv.rows, self.mode)
-        left = max(0, (size.columns - cv.width) // 2)
+        width = self._cells[0]
+        images: tuple[Image, ...] = ()
+        if graphics is None:
+            lines = render_halfblocks(cv.rows, self.mode)
+        else:
+            image = self._slot.image(width, self._cells[1] // 2, cv.width, cv.height, pack_rgba(cv.rows))
+            lines, images = image.lines(), (image,)
+        left = max(0, (size.columns - width) // 2)
         top = max(0, (size.rows - len(lines)) // 2)
-        self.focus_row = self._focus_in(cv) + top   # not +=: a canvas can be rendered many times
+        self.focus_row = self._focus_in_cells() + top   # not +=: a canvas can be rendered many times
         out = [" " * size.columns for _ in range(size.rows)]
         for k, line in enumerate(lines):
             if 0 <= top + k < size.rows:
-                out[top + k] = " " * left + line + " " * max(0, size.columns - left - cv.width)
-        return Frame(size.columns, size.rows, out)
+                out[top + k] = " " * left + line + " " * max(0, size.columns - left - width)
+        return Frame(size.columns, size.rows, out, images)

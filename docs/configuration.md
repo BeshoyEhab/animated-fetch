@@ -21,6 +21,7 @@ A `neural.toml` in the current folder is **not** loaded by itself, because a con
 | `fps` | `10` | Frames per second. Higher is smoother and uses more CPU. |
 | `gap` | `3` | Empty columns (or rows) between panels. |
 | `color` | `"auto"` | `"auto"`, `"truecolor"` or `"256"`. Auto uses truecolor when `$COLORTERM` says so. |
+| `images` | `"auto"` | `"auto"` draws real images in Kitty, `"kitty"` always, `"off"` never. `--images` does the same. |
 | `debug` | `false` | Accepted in the file; use the `--debug` option to print provider warnings. |
 
 ## `[info]`: where the text comes from
@@ -147,12 +148,25 @@ Both can be repeated.
 | `XDG_CONFIG_HOME` | Moves the config file. Your own scenes stay in `~/.config` unless the next variable is set. |
 | `ANIMATED_FETCH_SCENES` | Folder with your own scenes. Default: `~/.config/animated-fetch/scenes`. |
 
+## Sharp images
+
+In Kitty 0.28 or newer, scenes, pictures, GIFs and video are real images. Colored blocks are used instead:
+
+- in other terminals, unless you set `images = "kitty"` (they need Kitty's Unicode placeholders; not tested yet);
+- inside tmux or screen, unless you set `images = "kitty"`;
+- in pipes and files, with `NO_COLOR` or `--no-color`, and with `color = "256"`.
+
+`animated-fetch --doctor` says which one you get and why. Scenes and GIFs start at 4 pixels per column and drop to 3 or 2
+when frames take too long; resizing or switching scenes starts again at 4. Screenshots (`s`) always save blocks.
+
 ## Troubleshooting
 
 | Problem | Try |
 |---|---|
 | Typed letters disappear, or `.ansi` files appear | Use `--greet` in your shell startup file. Plain `animated-fetch` uses `s`, `n`, `p`, `h` and space as shortcuts. |
 | The art is missing | The window is too small for it. Make it wider or taller. |
+| Strange symbols instead of the art | The terminal cannot show Kitty images; use `--images off`. |
+| It uses too much CPU | Use `--images off`, a lower `--fps`, or a smaller `max_scale`. |
 | Colors look rough | Your terminal may not set `COLORTERM`; try `--color truecolor`. |
 | Wrong info text | `--debug` prints why a provider was skipped. |
 | A scene is missing | `--list` prints a warning for scenes that failed to load. |

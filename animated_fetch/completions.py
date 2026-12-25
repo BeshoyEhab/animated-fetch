@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 OPTIONS = (
-    "--art --opt -o --info --fastfetch-config --config --fps --gap --color "
+    "--art --opt -o --info --fastfetch-config --config --fps --gap --color --images "
     "--no-color --max-scale --no-eggs --egg --once --greet --new-scene --new-config "
     "--panel --list --doctor --debug --version --completions --man -h --help"
 )
@@ -19,6 +19,7 @@ _animated_fetch() {{
         --art) COMPREPLY=( $(compgen -W "mug water-tank" -- "$cur") ); return 0 ;;
         --opt|-o) COMPREPLY=( $(compgen -W "view=side view=angled view=top logo=python logo=none steam=true steam=false" -- "$cur") ); return 0 ;;
         --color) COMPREPLY=( $(compgen -W "auto truecolor 256" -- "$cur") ); return 0 ;;
+        --images) COMPREPLY=( $(compgen -W "auto kitty off" -- "$cur") ); return 0 ;;
         --completions) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return 0 ;;
         --info|--config|--fastfetch-config|--new-config|--new-scene|--panel) return 0 ;;
     esac
@@ -41,6 +42,7 @@ _animated_fetch() {
         '--fps[frames per second]:fps:' \\
         '--gap[columns between art and info]:gap:' \\
         '--color[color mode]:mode:(auto truecolor 256)' \\
+        '--images[draw real images]:mode:(auto kitty off)' \\
         '--no-color[strip all colors]' \\
         '--max-scale[cap the art zoom]:scale:' \\
         '--no-eggs[disable easter eggs]' \\
@@ -71,6 +73,7 @@ complete -c animated-fetch -l config -d 'TOML config path' -r
 complete -c animated-fetch -l fps -d 'Frames per second' -r
 complete -c animated-fetch -l gap -d 'Gap between art and info' -r
 complete -c animated-fetch -l color -d 'Color mode' -xa 'auto truecolor 256'
+complete -c animated-fetch -l images -d 'Draw real images' -xa 'auto kitty off'
 complete -c animated-fetch -l no-color -d 'Strip all colors'
 complete -c animated-fetch -l max-scale -d 'Cap the art zoom' -r
 complete -c animated-fetch -l no-eggs -d 'Disable easter eggs'

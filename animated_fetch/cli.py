@@ -22,6 +22,7 @@ CONFIG_TEMPLATE = """# animated-fetch configuration
 fps = 10
 gap = 3
 color = "auto"
+images = "auto"      # sharp images in Kitty; "off" for blocks
 
 [info]
 providers = ["fastfetch", "neofetch", "builtin"]
@@ -124,6 +125,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--fps", type=int)
     ap.add_argument("--gap", type=int)
     ap.add_argument("--color", choices=["auto", "truecolor", "256"])
+    ap.add_argument("--images", choices=["auto", "kitty", "off"],
+                    help="draw real images: auto (in Kitty), kitty (always), off (colored blocks)")
     ap.add_argument("--no-color", action="store_true", help="strip all colors from the output")
     ap.add_argument("--max-scale", type=float, metavar="X", help="cap the art zoom (0 = unlimited)")
     ap.add_argument("--no-eggs", action="store_true", help="never swap in easter-egg scenes on huge terminals")
@@ -148,11 +151,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def doctor(args: argparse.Namespace) -> int:
     """Print a short diagnostic report without starting the animation."""
-    from .config import LOCAL_PATH, find_config, load_file
+    from .config import LOCAL_PATH, find_config, from_dict, load_file
+    from .graphics import decide
     try:
         path = find_config(args.config)
-        if path is not None:
-            load_file(path)  # validate the config that would be loaded
+        cfg = from_dict(load_file(path) if path is not None else {})    # validate what would be loaded
     except (ValueError, FileNotFoundError, OSError) as exc:
         print(f"animated-fetch: {exc}", file=sys.stderr)
         return 2
@@ -160,6 +163,9 @@ def doctor(args: argparse.Namespace) -> int:
     print(f"config: {path if path else '(none - using defaults)'}")
     if args.config is None and os.path.isfile(LOCAL_PATH):
         print(f"./{LOCAL_PATH}: ignored (load it with --config {LOCAL_PATH})")
+    used, reason = decide(args.images or cfg.images, args.color or cfg.color,
+                          bool(args.no_color or os.environ.get("NO_COLOR")), os.environ)
+    print(f"images: {'on' if used else 'off'} ({reason})")
     for tool in ("fastfetch", "neofetch", "ffmpeg", "ffprobe"):
         found = shutil.which(tool)
         print(f"{tool}: {found if found else 'not found'}")
@@ -262,9 +268,10 @@ def main(argv: list[str] | None = None) -> int:
         panel_overrides.setdefault(panel_name, {})[key] = coerce(value)
     try:
         from .config import from_dict, load_file
+        from .graphics import decide
         from .panels.factory import build_panel
         cfg = from_dict(load_file(args.config))
-        for key in ("fps", "gap", "color"):
+        for key in ("fps", "gap", "color", "images"):
             if getattr(args, key) is not None:
                 setattr(cfg, key, getattr(args, key))
         cfg.debug, cfg.once = args.debug, args.once
@@ -297,7 +304,8 @@ def main(argv: list[str] | None = None) -> int:
             from .app import App
             app_cls = App
         app = app_cls(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors,
-                      no_color=no_color, greet=greet)
+                      no_color=no_color, greet=greet,
+                      images=decide(cfg.images, cfg.color, no_color, os.environ)[0])
     except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
         print(f"animated-fetch: {exc}", file=sys.stderr)
         return 2

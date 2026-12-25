@@ -3,6 +3,14 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
+## [Unreleased]
+
+### Added
+- Sharp images in Kitty for scenes, pictures, GIFs and video, on by default there. `--images auto|kitty|off` and the `images` setting control it, and `--doctor` shows the result.
+
+### Changed
+- `--doctor` reports invalid settings in the config file, not only invalid TOML.
+
 ## [0.2.1] - 2026-12-26
 
 ### Added

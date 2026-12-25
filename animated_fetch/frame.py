@@ -7,6 +7,10 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .graphics import Image
 
 _wcwidth: Callable[[str], int] | None
 try:  # optional dependency; the fallback below is intentionally small
@@ -28,6 +32,7 @@ class Frame:
     width: int
     height: int
     lines: list[str]
+    images: tuple[Image, ...] = ()     # pictures whose placeholders are in the lines
 
 
 _CSI = r"\x1b\[[0-?]*[ -/]*[@-~]"

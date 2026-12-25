@@ -41,6 +41,18 @@ status is-interactive; and animated-fetch --greet        # ~/.config/fish/config
 `--greet` plays for 4 seconds (`--greet 2.5` changes that). Any key ends it early, and everything you type goes to
 your shell. It prints nothing when there is no terminal, so `scp` and scripts are not affected.
 
+### Sharp images in Kitty
+
+In [Kitty](https://sw.kovidgoyal.net/kitty/) 0.28 or newer, scenes, pictures, GIFs and video are drawn as real images
+instead of colored blocks. It turns on by itself. Other terminals, tmux and pipes keep the blocks.
+
+```bash
+animated-fetch --images off      # always use blocks
+animated-fetch --images kitty    # try images in another terminal that supports Kitty's Unicode placeholders
+```
+
+Sharp scenes use more CPU. If frames take too long, the detail drops by itself to keep the animation smooth.
+
 ## Demo
 
 `asciinema play demo/demo.cast` replays the 80x24 recording. Re-record with `scripts/record-demo.sh`.
@@ -192,6 +204,7 @@ built in via `--completions bash|zsh|fish`.
 
 ```
 canvas.py   resolution-independent pixels + half-block renderer
+graphics.py real images in Kitty
 scene.py    Scene base class, registry, entry-point loading
 steam.py    steam physics        logos.py   logo registry
 scenes/     mug, water-tank      panels/    scene, media, command, code, info, mug-classic

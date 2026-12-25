@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 
 DEFAULT_PATH = "~/.config/animated-fetch/config.toml"
 LOCAL_PATH = "neural.toml"  # old auto-loaded name; now only read through --config
-ALLOWED_TOP = {"fps", "gap", "color", "debug", "info", "panels", "layout"}
+ALLOWED_TOP = {"fps", "gap", "color", "images", "debug", "info", "panels", "layout"}
 ALLOWED_INFO = {"providers", "fastfetch_config"}
 COLOR_MODES = ("auto", "truecolor", "256")
+IMAGE_MODES = ("auto", "kitty", "off")
 
 
 @dataclass
@@ -18,6 +19,7 @@ class AppConfig:
     fps: int = 10
     gap: int = 3
     color: str = "auto"
+    images: str = "auto"
     debug: bool = False
     once: bool = False
     providers: list[str] = field(default_factory=lambda: ["fastfetch", "neofetch", "builtin"])
@@ -94,6 +96,11 @@ def from_dict(data: dict) -> AppConfig:
         if value not in COLOR_MODES:
             raise ValueError(f"color must be one of: {', '.join(COLOR_MODES)}")
         cfg.color = value
+    if "images" in data:
+        value = data["images"]
+        if value not in IMAGE_MODES:
+            raise ValueError(f"images must be one of: {', '.join(IMAGE_MODES)}")
+        cfg.images = value
     if "debug" in data:
         value = data["debug"]
         if not isinstance(value, bool):

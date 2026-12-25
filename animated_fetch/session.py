@@ -7,9 +7,11 @@ import os
 import select
 import signal
 import sys
+from collections.abc import Sequence
 from typing import Any, TextIO
 
 from .frame import strip_ansi
+from .graphics import Image, delete, edit, transmit
 
 HIDE_CURSOR = "\x1b[?25l"
 SHOW_CURSOR = "\x1b[?25h"
@@ -47,6 +49,8 @@ class TerminalSession:
         self._old_handlers: dict[int, Any] = {}
         self._last_lines: list[str] | None = None
         self._last_height = 0
+        self._images: dict[int, Image] = {}     # what the terminal holds now, by id
+        self._sending = False       # True while an image may be only partly written
 
     def __enter__(self) -> TerminalSession:
         if self.interactive and self.fd is not None:
@@ -91,7 +95,8 @@ class TerminalSession:
                 if not self.keep_input:
                     with contextlib.suppress(termios.error):
                         termios.tcflush(self.fd, termios.TCIFLUSH)
-            self.output.write(SHOW_CURSOR)
+            # if we were stopped halfway through an image, ESC \ ends it so the terminal shows text again
+            self.output.write(("\x1b\\" if self._sending else "") + SHOW_CURSOR)
             self.output.flush()
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -109,13 +114,53 @@ class TerminalSession:
         self.output.write("\n" * max(0, height))
         self.output.flush()
 
-    def draw(self, lines: list[str], height: int) -> None:
+    def cell_size(self) -> tuple[int, int]:
+        """Width and height of one text cell in pixels. Asks the system, so no input is read."""
+        if self.fd is not None:
+            import fcntl
+            import struct
+            import termios
+
+            with contextlib.suppress(OSError):
+                data = fcntl.ioctl(self.fd, termios.TIOCGWINSZ, bytes(8))
+                rows, columns, width, height = struct.unpack("HHHH", data)
+                if rows and columns and width >= columns and height >= rows:
+                    return width // columns, height // rows
+        return 10, 20
+
+    def _image_updates(self, images: Sequence[Image]) -> tuple[str, str]:
+        """Commands to send before the text (new pixels) and after it (images no longer shown)."""
+        before = []
+        for image in images:
+            old = self._images.get(image.id)
+            if old is None:
+                before.append(transmit(image))
+            elif old.data != image.data:
+                before.append(edit(image))
+        current = {image.id: image for image in images}
+        after = [delete(image_id) for image_id in self._images if image_id not in current]
+        self._images = current
+        return "".join(before), "".join(after)
+
+    def _write(self, text: str) -> None:
+        if not text:
+            return
+        self._sending = "\x1b_G" in text
+        self.output.write(text)
+        self.output.flush()
+        self._sending = False
+
+    def _drop_images(self) -> str:
+        return self._image_updates(())[1]
+
+    def draw(self, lines: list[str], height: int, images: Sequence[Image] = ()) -> None:
         if not self.interactive:
             clean = [strip_ansi(line) for line in lines[: max(0, height)]]
             if clean:
                 self.output.write("\n".join(clean) + "\n")
                 self.output.flush()
             return
+        before, after = self._image_updates(images)
         rows = [lines[i] if i < len(lines) else "" for i in range(height)]
         prev = self._last_lines
         if prev is None or self._last_height != height:
@@ -123,6 +168,7 @@ class TerminalSession:
         else:
             changed = [i for i in range(height) if rows[i] != prev[i]]
             if not changed:
+                self._write(before + after)
                 return
             if len(changed) * 2 > height:
                 buf = _frame_buffer(lines, height)
@@ -141,15 +187,14 @@ class TerminalSession:
                 parts.append("\r")
                 buf = "".join(parts)
         self._last_lines, self._last_height = rows, height
-        self.output.write(buf)
-        self.output.flush()
+        self._write(before + buf + after)
 
     def clear(self, height: int) -> None:
         self._last_lines = None
         self._last_height = 0
         if not self.interactive:
             return
-        self.output.write(CLEAR_SCREEN + "\n" * max(0, height))
+        self.output.write(self._drop_images() + CLEAR_SCREEN + "\n" * max(0, height))
         self.output.flush()
 
     def resize(self, height: int) -> None:
@@ -159,6 +204,7 @@ class TerminalSession:
         self._last_height = 0
         if not self.interactive:
             return
+        self.output.write(self._drop_images())
         if old > 0:
             # step back to the top of the old block and clear only from there down
             self.output.write(f"\x1b[{old}A\r\x1b[J")

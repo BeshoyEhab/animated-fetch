@@ -8,11 +8,13 @@ import subprocess
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import replace
 from typing import Any
 
 from ..canvas import blit, render_halfblocks, render_halfblocks_rgb, render_halfblocks_rgba
 from ..color import detect_mode, lerp
 from ..frame import Frame, Size
+from ..graphics import DIACRITICS, MAX_DETAIL, Graphics, Image, ImageSlot, pack_rgba
 from ..logos import logo_plate, resolve_logo
 from .base import RenderContext
 
@@ -25,6 +27,13 @@ def _pillow():
     except ImportError as exc:
         raise RuntimeError("media panels need Pillow: pip install 'animated-fetch[media]'") from exc
     return Image, ImageSequence
+
+
+def _unpack(raw: bytes, w: int, h: int, channels: int) -> list[list]:
+    """Packed RGB(A) -> pixel rows; mostly transparent pixels become None."""
+    n = channels
+    return [[(raw[k], raw[k + 1], raw[k + 2]) if n == 3 or raw[k + 3] >= 128 else None
+             for k in range(y * w * n, (y + 1) * w * n, n)] for y in range(h)]
 
 
 def _probe_video(path: str) -> tuple[int, int] | None:
@@ -46,6 +55,8 @@ def _probe_video(path: str) -> tuple[int, int] | None:
 class MediaPanel:
     CACHE_SIZE = 120
     RESIZE_DEBOUNCE = 0.2
+    CACHE_BYTES = 64_000_000        # GIF frames kept as images
+    VIDEO_PIXELS = 400_000          # larger video frames cost more to send than they show
 
     def __init__(self, path: str, color: str = "auto", fps: int = 10, loop: bool = True,
                  logo: str | None = None) -> None:
@@ -59,6 +70,8 @@ class MediaPanel:
         self._video_src = (640, 360)
         self._frames: list[tuple[Any, float]] = []   # (PIL image RGBA, seconds)
         self._cache: OrderedDict[tuple, list[str]] = OrderedDict()
+        self._image_cache: OrderedDict[tuple, bytes] = OrderedDict()
+        self._slot = ImageSlot()
         self._video_lock = threading.Lock()
         self._playing = threading.Event()
         self._playing.set()
@@ -121,6 +134,21 @@ class MediaPanel:
         blit(rows, self.logo, x, y, size, size, alpha=0.96)
         return rows
 
+    def _pixels_for(self, index: int, w: int, h: int) -> bytes:
+        """One frame as RGBA bytes for an image of w x h pixels."""
+        key = (index, w, h)
+        raw = self._image_cache.get(key)
+        if raw is None:
+            raw = self._frames[index][0].resize((w, h), self.Image.LANCZOS).tobytes()
+            if self.logo is not None:
+                raw = pack_rgba(self._overlay_logo(_unpack(raw, w, h, 4), w, h))
+            self._image_cache[key] = raw
+            while len(self._image_cache) > max(1, min(self.CACHE_SIZE, self.CACHE_BYTES // len(raw))):
+                self._image_cache.popitem(last=False)
+        else:
+            self._image_cache.move_to_end(key)
+        return raw
+
     def _rows_for(self, index: int, w: int, h: int) -> list[str]:
         key = (index, w, h)
         cached = self._cache.get(key)
@@ -133,9 +161,7 @@ class MediaPanel:
         if self.logo is None:
             lines = render_halfblocks_rgba(raw, w, h, self.mode)
         else:
-            rows = [[(raw[k], raw[k + 1], raw[k + 2]) if raw[k + 3] >= 128 else None
-                     for k in range((y * w) * 4, (y * w + w) * 4, 4)] for y in range(h)]
-            lines = render_halfblocks(self._overlay_logo(rows, w, h), self.mode)
+            lines = render_halfblocks(self._overlay_logo(_unpack(raw, w, h, 4), w, h), self.mode)
         self._cache[key] = lines
         if hasattr(self._cache, "popitem"):
             while len(self._cache) > self.CACHE_SIZE:
@@ -189,41 +215,73 @@ class MediaPanel:
     def _video_lines(self, raw: bytes, w: int, h: int) -> list[str]:
         if self.logo is None:
             return render_halfblocks_rgb(raw, w, h, self.mode)
-        rows = [[(raw[(y * w + x) * 3], raw[(y * w + x) * 3 + 1], raw[(y * w + x) * 3 + 2])
-                 for x in range(w)] for y in range(h)]
-        return render_halfblocks(self._overlay_logo(rows, w, h), self.mode)
+        return render_halfblocks(self._overlay_logo(_unpack(raw, w, h, 3), w, h), self.mode)
+
+    def _video_image(self, raw: bytes, w: int, h: int, columns: int, rows: int) -> Image:
+        if self.logo is None:
+            return self._slot.image(columns, rows, w, h, raw, channels=3)
+        return self._slot.image(columns, rows, w, h, pack_rgba(self._overlay_logo(_unpack(raw, w, h, 3), w, h)))
+
+    def _video_graphics(self, graphics: Graphics, columns: int, rows: int) -> Graphics:
+        """Video keeps one detail for its size, because changing it restarts ffmpeg."""
+        detail = MAX_DETAIL
+        while detail > 1:
+            w, h = replace(graphics, detail=detail).pixels(columns, rows)
+            if w * h <= self.VIDEO_PIXELS:
+                break
+            detail -= 1
+        return replace(graphics, detail=detail)
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
-        left_w = size.columns
+        w, h = self._target(size, *self._src_size())        # on screen: columns, half rows
+        graphics = ctx.graphics if size.rows <= len(DIACRITICS) else None
+        image: Image | None = None
         if self.is_video:
-            w, h = self._target(size, *self._src_size())
             target = (w, h)
-            if self._video_size != target:
-                if self._video_size is None:
-                    self._start_video(w, h)
-                else:
-                    now = time.monotonic()
-                    if self._pending_size != target:
-                        self._pending_size, self._pending_since = target, now
-                    elif now - self._pending_since >= self.RESIZE_DEBOUNCE:
-                        self._start_video(w, h)
-            with self._video_lock:
-                if ctx.paused:
-                    self._playing.clear()
-                else:
-                    self._playing.set()
-                raw = self._video_frame
-            cur = self._video_size or target
-            if raw and len(raw) == cur[0] * cur[1] * 3:
-                lines = self._video_lines(raw, *cur)
+            if graphics is not None:
+                target = self._video_graphics(graphics, w, h // 2).pixels(w, h // 2)
+            raw, cur = self._video_frame_for(target, ctx.paused)
+            if raw is None:
+                lines = [" " * w for _ in range(h // 2)]
+            elif graphics is not None:
+                image = self._video_image(raw, *cur, w, h // 2)
             else:
-                lines = [" " * cur[0] for _ in range(cur[1] // 2)]
+                w = cur[0]
+                lines = self._video_lines(raw, *cur)
         else:
-            w, h = self._target(size, *self._src_size())
-            lines = self._rows_for(self._frame_index(ctx.elapsed), w, h)
-        out = [" " * left_w for _ in range(size.rows)]
-        left, top = max(0, (left_w - w) // 2), max(0, (size.rows - len(lines)) // 2)
+            index = self._frame_index(ctx.elapsed)
+            if graphics is None:
+                lines = self._rows_for(index, w, h)
+            else:
+                if len(self._frames) == 1:      # drawn once, so it can use every pixel of its cells
+                    graphics = replace(graphics, detail=graphics.cell_width)
+                pixels = graphics.pixels(w, h // 2)
+                image = self._slot.image(w, h // 2, *pixels, self._pixels_for(index, *pixels))
+        if image is not None:
+            lines = image.lines()
+        out = [" " * size.columns for _ in range(size.rows)]
+        left, top = max(0, (size.columns - w) // 2), max(0, (size.rows - len(lines)) // 2)
         for k, line in enumerate(lines):
             if top + k < size.rows:
-                out[top + k] = " " * left + line + " " * max(0, left_w - left - w)
-        return Frame(size.columns, size.rows, out)
+                out[top + k] = " " * left + line + " " * max(0, size.columns - left - w)
+        return Frame(size.columns, size.rows, out, (image,) if image is not None else ())
+
+    def _video_frame_for(self, target: tuple[int, int], paused: bool) -> tuple[bytes | None, tuple[int, int]]:
+        """The newest frame and its pixel size, (re)starting ffmpeg when the wanted size changes."""
+        if self._video_size != target:
+            if self._video_size is None:
+                self._start_video(*target)
+            else:
+                now = time.monotonic()
+                if self._pending_size != target:
+                    self._pending_size, self._pending_since = target, now
+                elif now - self._pending_since >= self.RESIZE_DEBOUNCE:
+                    self._start_video(*target)
+        with self._video_lock:
+            if paused:
+                self._playing.clear()
+            else:
+                self._playing.set()
+            raw = self._video_frame
+        cur = self._video_size or target
+        return (raw if raw and len(raw) == cur[0] * cur[1] * 3 else None), cur

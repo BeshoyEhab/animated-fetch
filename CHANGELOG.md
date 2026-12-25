@@ -3,7 +3,7 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-26
 
 ### Added
 - Configuration guide (`docs/configuration.md`) covering every setting, troubleshooting and known limits.

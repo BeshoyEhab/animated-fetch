@@ -34,7 +34,7 @@ def test_repository_docs_and_ci_are_present():
 def test_core_version_is_consistent_for_020_release():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = data["project"]["version"]
-    assert version == "0.2.0"
+    assert version == "0.2.1"
     init = (ROOT / "animated_fetch" / "__init__.py").read_text(encoding="utf-8")
     assert f'__version__ = "{version}"' in init
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")

@@ -8,6 +8,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Added
 - Golden frame snapshots, performance budgets, Ruff/mypy configs, pre-commit hooks, CI lint/type/build checks and an asciinema demo.
 - Rocking coffee liquid with travelling ripples and moving highlights in angled/top mug views, and latte art that gently follows the liquid.
+- `--greet [SECONDS]` for shell startup files: a short animation that leaves everything you type to the shell.
+
+### Changed
+- `./neural.toml` is no longer loaded automatically, because a config can run commands and the current folder may not be trusted. Use `--config neural.toml`; `--doctor` reports an ignored file.
+
+### Fixed
+- Info text no longer slides down while paused or above 10 fps.
+- Text inside hyperlinks that end with `ESC \` is no longer erased.
+- `cmd:` and command panels respect quotes, e.g. `cmd:sh -c 'echo hi'`.
+- Media panels accept `~` in configured paths.
+- Command panels keep dim, italic, underline and reversed text, and no longer freeze on less common escape sequences.
 
 ## [0.1.0] - 2026-12-19
 

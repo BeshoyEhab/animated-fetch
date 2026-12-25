@@ -31,7 +31,7 @@ class Frame:
 
 
 _CSI = r"\x1b\[[0-?]*[ -/]*[@-~]"
-_OSC = r"\x1b\][^\x07]*(?:\x07|\x1b\\)"
+_OSC = r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
 _DCS = r"\x1b[PX^_].*?\x1b\\"
 _ESC2 = r"\x1b[@-Z\\-_]"
 ANSI_RE = re.compile(rf"(?:{_CSI}|{_OSC}|{_DCS}|{_ESC2})", re.DOTALL)

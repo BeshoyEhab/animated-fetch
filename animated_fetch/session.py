@@ -32,7 +32,9 @@ class TerminalSession:
         self,
         input_stream: TextIO | None = None,
         output_stream: TextIO | None = None,
+        keep_input: bool = False,
     ) -> None:
+        self.keep_input = keep_input    # leave everything typed in the queue for the shell
         self.input = input_stream or sys.stdin
         self.output = output_stream or sys.stdout
         self.interactive = bool(
@@ -52,7 +54,8 @@ class TerminalSession:
             import tty
 
             self._old_term = termios.tcgetattr(self.fd)
-            tty.setcbreak(self.fd)
+            # the default (TCSAFLUSH) would throw away keys typed before we started
+            tty.setcbreak(self.fd, termios.TCSADRAIN if self.keep_input else termios.TCSAFLUSH)
             self._active = True
             self.output.write(HIDE_CURSOR)
             self.output.flush()
@@ -85,8 +88,9 @@ class TerminalSession:
 
                 termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_term)
                 # discard leftover escape/type-ahead bytes so they never hit the shell
-                with contextlib.suppress(termios.error):
-                    termios.tcflush(self.fd, termios.TCIFLUSH)
+                if not self.keep_input:
+                    with contextlib.suppress(termios.error):
+                        termios.tcflush(self.fd, termios.TCIFLUSH)
             self.output.write(SHOW_CURSOR)
             self.output.flush()
 
@@ -160,6 +164,12 @@ class TerminalSession:
             self.output.write(f"\x1b[{old}A\r\x1b[J")
         self.output.write("\n" * max(0, height))
         self.output.flush()
+
+    def input_waiting(self, timeout: float) -> bool:
+        """Wait up to *timeout* for input without reading it, so the shell still gets it."""
+        if not self.interactive or self.fd is None:
+            return False
+        return bool(select.select([self.fd], [], [], max(0.0, timeout))[0])
 
     def read_key(self, timeout: float) -> str | None:
         """Wait up to *timeout* for one keypress; return it, or None on timeout."""

@@ -27,9 +27,10 @@ class Plan:
 class App:
     def __init__(self, panels: dict[str, Panel], layout: dict | None = None, gap: int = 3, fps: int = 10,
                  once: bool = False, debug: bool = False, errors: list[str] | None = None,
-                 no_color: bool = False) -> None:
+                 no_color: bool = False, greet: float | None = None) -> None:
         self.panels, self.gap, self.fps, self.once, self.debug = panels, gap, max(1, fps), once, debug
         self.no_color = no_color
+        self.greet = greet      # seconds to play before leaving the terminal to the shell; None = until a key
         self.errors = errors if errors is not None else []
         self.paused = False
         self.help_visible = False
@@ -184,14 +185,14 @@ class App:
 
     # ---- main loop ----
     def run(self) -> int:
-        with TerminalSession() as term:
+        with (TerminalSession() if self.greet is None else TerminalSession(keep_input=True)) as term:
             size = self._size()
             plan = self.plan(size)
             for p in self.panels.values():
                 p.start()
             term.reserve(plan.height)
             tick, elapsed = 0, 0.0
-            last = time.monotonic()
+            started = last = time.monotonic()
             try:
                 while True:
                     current_size = self._size()
@@ -211,7 +212,14 @@ class App:
                     if not term.interactive or self.once:
                         break
                     was_paused = self.paused
-                    key = term.read_key(max(0.0, 1 / self.fps - (time.monotonic() - t0)))
+                    wait = max(0.0, 1 / self.fps - (time.monotonic() - t0))
+                    key = None
+                    if self.greet is not None:
+                        left = started + self.greet - time.monotonic()
+                        if term.input_waiting(min(wait, max(0.0, left))) or left <= wait:
+                            break
+                    else:
+                        key = term.read_key(wait)
                     if key is not None:
                         if not self.handle_key(key, lines):
                             break

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import threading
@@ -48,6 +49,7 @@ class MediaPanel:
 
     def __init__(self, path: str, color: str = "auto", fps: int = 10, loop: bool = True,
                  logo: str | None = None) -> None:
+        path = os.path.expanduser(path)
         self.path, self.mode, self.fps, self.loop = path, detect_mode(color), fps, loop
         self.logo = resolve_logo(logo)
         self.is_video = path.lower().endswith(VIDEO_EXT)

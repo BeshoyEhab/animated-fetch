@@ -1,14 +1,13 @@
-"""Config: defaults <- ./neural.toml <- XDG config <- command line."""
+"""Config: defaults <- user config (XDG) or --config <- command line."""
 
 from __future__ import annotations
 
 import os
 import tomllib
 from dataclasses import dataclass, field
-from pathlib import Path
 
 DEFAULT_PATH = "~/.config/animated-fetch/config.toml"
-LOCAL_PATH = "neural.toml"
+LOCAL_PATH = "neural.toml"  # old auto-loaded name; now only read through --config
 ALLOWED_TOP = {"fps", "gap", "color", "debug", "info", "panels", "layout"}
 ALLOWED_INFO = {"providers", "fastfetch_config"}
 COLOR_MODES = ("auto", "truecolor", "256")
@@ -39,15 +38,16 @@ def config_path() -> str:
 
 
 def find_config(path: str | None = None) -> str | None:
-    """Search order: --config, ./neural.toml, XDG config. None when no file exists."""
+    """Search order: --config, XDG config. None when no file exists.
+
+    The current folder is never searched: a config can run commands, so opening a
+    terminal in an untrusted folder must not load one.
+    """
     if path is not None:
         path = os.path.expanduser(path)
         if not os.path.exists(path):
             raise FileNotFoundError(f"config file not found: {path}")
         return path
-    local = Path(LOCAL_PATH)
-    if local.is_file():
-        return str(local)
     user = config_path()
     if os.path.exists(user):
         return user

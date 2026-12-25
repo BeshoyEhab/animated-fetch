@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import math
 import os
 import shlex
 import shutil
@@ -58,6 +59,20 @@ def __getattr__(name: str):
         globals()[name] = value
         return value
     raise AttributeError(name)
+
+
+def greet_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = 0.0
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError(f"expected a number of seconds above 0, got {value!r}")
+    return seconds
+
+
+def on_terminal() -> bool:
+    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout))
 
 
 def coerce(value: str):
@@ -116,6 +131,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--panel", action="append", default=[], metavar="PANEL.KEY=VALUE",
                     help="override an option on any panel, e.g. --panel info.valign=top")
     ap.add_argument("--once", action="store_true", help="draw one frame and exit")
+    ap.add_argument("--greet", nargs="?", type=greet_seconds, const=4.0, metavar="SECONDS",
+                    help="for shell startup files: play briefly (default 4 seconds); what you type goes to the shell")
     ap.add_argument("--new-scene", metavar="NAME", help="create a starter scene you can edit (in ~/.config/animated-fetch/scenes)")
     ap.add_argument("--new-config", nargs="?", const="", metavar="PATH",
                     help="write a starter config (default: ~/.config/animated-fetch/config.toml)")
@@ -131,7 +148,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def doctor(args: argparse.Namespace) -> int:
     """Print a short diagnostic report without starting the animation."""
-    from .config import find_config, load_file
+    from .config import LOCAL_PATH, find_config, load_file
     try:
         path = find_config(args.config)
         if path is not None:
@@ -141,6 +158,8 @@ def doctor(args: argparse.Namespace) -> int:
         return 2
     print(f"animated-fetch {__version__}")
     print(f"config: {path if path else '(none - using defaults)'}")
+    if args.config is None and os.path.isfile(LOCAL_PATH):
+        print(f"./{LOCAL_PATH}: ignored (load it with --config {LOCAL_PATH})")
     for tool in ("fastfetch", "neofetch", "ffmpeg", "ffprobe"):
         found = shutil.which(tool)
         print(f"{tool}: {found if found else 'not found'}")
@@ -219,6 +238,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.doctor:
         return doctor(args)
 
+    greet = None if args.once else args.greet
+    if greet is not None and not on_terminal():
+        return 0        # a shell file sourced by scp or a script: stay silent
+
     opts: dict[str, Any] = {}
     for item in args.opt:
         if "=" not in item:
@@ -274,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
             from .app import App
             app_cls = App
         app = app_cls(panels, cfg.layout, cfg.gap, cfg.fps, cfg.once, cfg.debug, chain.errors,
-                      no_color=no_color)
+                      no_color=no_color, greet=greet)
     except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
         print(f"animated-fetch: {exc}", file=sys.stderr)
         return 2

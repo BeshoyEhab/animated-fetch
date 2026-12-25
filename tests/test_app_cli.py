@@ -195,7 +195,7 @@ def test_cli_invalid_config_value_reports_friendly_error(capsys, tmp_path):
     assert "fps" in err and "Traceback" not in err
 
 
-def test_config_search_order_uses_xdg_then_local_neural_toml(tmp_path, monkeypatch):
+def test_config_search_uses_xdg_and_never_the_current_folder(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     assert load_file(None) == {}
@@ -204,7 +204,7 @@ def test_config_search_order_uses_xdg_then_local_neural_toml(tmp_path, monkeypat
     (xdg / "config.toml").write_text("fps = 7\n")
     assert load_file(None)["fps"] == 7
     (tmp_path / "neural.toml").write_text("fps = 4\n")
-    assert load_file(None)["fps"] == 4
+    assert load_file(None)["fps"] == 7
 
 
 def test_cli_unknown_art_reports_friendly_exit_2(capsys):

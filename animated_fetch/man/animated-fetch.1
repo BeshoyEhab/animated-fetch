@@ -67,6 +67,11 @@ Force an easter-egg scene.
 .B \-\-once
 Draw one frame and exit.
 .TP
+.B \-\-greet [\fISECONDS\fR]
+For shell startup files: play for SECONDS (default 4) and exit.  Any key ends it
+early, and everything typed is left for the shell.  The interactive keys are
+off.  Prints nothing when not run in a terminal.
+.TP
 .B \-\-new-scene \fINAME\fR
 Create a starter scene in the user scenes directory.
 .TP
@@ -93,7 +98,8 @@ Print the version and exit.
 User configuration file.
 .TP
 .I ./neural.toml
-Local configuration file, checked before the user config.
+Not loaded automatically; use
+.BR "\-\-config neural.toml" .
 .TP
 .I ~/.config/animated-fetch/scenes/
 User scene plugins (override with ANIMATED_FETCH_SCENES).

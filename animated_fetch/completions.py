@@ -4,7 +4,7 @@ from __future__ import annotations
 
 OPTIONS = (
     "--art --opt -o --info --fastfetch-config --config --fps --gap --color "
-    "--no-color --max-scale --no-eggs --egg --once --new-scene --new-config "
+    "--no-color --max-scale --no-eggs --egg --once --greet --new-scene --new-config "
     "--panel --list --doctor --debug --version --completions --man -h --help"
 )
 
@@ -46,6 +46,7 @@ _animated_fetch() {
         '--no-eggs[disable easter eggs]' \\
         '--egg[force an easter-egg scene]:scene:' \\
         '--once[draw one frame and exit]' \\
+        '--greet[play briefly at shell startup]::seconds:' \\
         '--new-scene[create a starter scene]:name:' \\
         '--new-config[write a starter config]:path:_files' \\
         '--list[list scenes and logos]' \\
@@ -75,6 +76,7 @@ complete -c animated-fetch -l max-scale -d 'Cap the art zoom' -r
 complete -c animated-fetch -l no-eggs -d 'Disable easter eggs'
 complete -c animated-fetch -l egg -d 'Force an easter-egg scene' -r
 complete -c animated-fetch -l once -d 'Draw one frame and exit'
+complete -c animated-fetch -l greet -d 'Play briefly at shell startup'
 complete -c animated-fetch -l new-scene -d 'Create a starter scene' -r
 complete -c animated-fetch -l new-config -d 'Write a starter config' -r
 complete -c animated-fetch -l list -d 'List scenes and logos'

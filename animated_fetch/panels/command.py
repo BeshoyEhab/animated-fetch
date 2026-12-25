@@ -12,6 +12,7 @@ import contextlib
 import os
 import re
 import select
+import shlex
 import subprocess
 import threading
 import time
@@ -19,8 +20,20 @@ import time
 from ..frame import Frame, Size, strip_ansi, text_frame, visible_width
 from .base import RenderContext
 
-_CSI_RE = re.compile(r"\x1b\[([0-9;?]*)([A-Za-z])")
-_DEFAULT_STYLE = (False, None, None)
+_CSI_RE = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
+# SGR attributes kept in command output (bold, dim, italic, underline, reverse) and what each reset code clears
+_ATTRS = (1, 2, 3, 4, 7)
+_ATTR_RESETS = {22: (1, 2), 23: (3,), 24: (4,), 27: (7,)}
+_Style = tuple[tuple[int, ...], str | None, str | None]     # (attributes, foreground, background)
+_DEFAULT_STYLE: _Style = ((), None, None)
+
+
+def _sgr_number(param: str) -> int:
+    """One SGR parameter as a number; -1 for unsupported colon forms (4:3 is a fancy underline)."""
+    head, colon, sub = param.partition(":")
+    if colon:
+        return (24 if sub == "0" else 4) if head == "4" else -1
+    return int(param) if param.isdigit() else 0
 
 
 class _Screen:
@@ -30,7 +43,7 @@ class _Screen:
         self.rows, self.cols = max(1, rows), max(1, cols)
         self.grid = [self._blank_row() for _ in range(self.rows)]
         self.row = self.col = 0
-        self.style: tuple[bool, str | None, str | None] = _DEFAULT_STYLE
+        self.style: _Style = _DEFAULT_STYLE
         self.fullscreen = False
         self._pending = ""
 
@@ -56,17 +69,17 @@ class _Screen:
             self._scroll()
 
     def _sgr(self, params: str) -> None:
-        bold, fg, bg = self.style
-        nums = [int(p) if p.isdigit() else 0 for p in params.split(";")] if params else [0]
+        attrs, fg, bg = self.style
+        nums = [_sgr_number(p) for p in params.split(";")] if params else [0]
         k = 0
         while k < len(nums):
             p = nums[k]
             if p == 0:
-                bold, fg, bg = False, None, None
-            elif p == 1:
-                bold = True
-            elif p == 22:
-                bold = False
+                attrs, fg, bg = _DEFAULT_STYLE
+            elif p in _ATTRS:
+                attrs = tuple(sorted({*attrs, p}))
+            elif p in _ATTR_RESETS:
+                attrs = tuple(a for a in attrs if a not in _ATTR_RESETS[p])
             elif 30 <= p <= 37 or 90 <= p <= 97:
                 fg = str(p)
             elif p == 39:
@@ -92,10 +105,10 @@ class _Screen:
                         bg = code
                     k += 4
             k += 1
-        self.style = (bold, fg, bg)
+        self.style = (attrs, fg, bg)
 
     def _csi(self, params: str, final: str) -> None:
-        private = params.startswith("?")
+        private = params[:1] in ("<", "=", ">", "?")
         nums = [int(p) if p.isdigit() else 0 for p in params.lstrip("?").split(";")] if params.lstrip("?") else []
         first = nums[0] if nums and nums[0] else 1
         second = nums[1] if len(nums) > 1 and nums[1] else 1
@@ -161,7 +174,8 @@ class _Screen:
                     if m is None:
                         self._pending = data[i:]
                         return
-                    self._csi(m.group(1), m.group(2))
+                    if not m.group(2):     # sequences with intermediate bytes (cursor shape...) are ignored
+                        self._csi(m.group(1), m.group(3))
                     i = m.end()
                     continue
                 if data[i + 1] in "()":
@@ -190,12 +204,8 @@ class _Screen:
 
     @staticmethod
     def _prefix(style: tuple) -> str:
-        bold, fg, bg = style
-        if not bold and fg is None and bg is None:
-            return "\x1b[0m"
-        parts = ["0"]
-        if bold:
-            parts.append("1")
+        attrs, fg, bg = style
+        parts = ["0", *map(str, attrs)]
         if fg:
             parts.append(fg)
         if bg:
@@ -226,7 +236,10 @@ class CommandPanel:
 
     def __init__(self, argv: list[str] | str, interval: float = 2.0, timeout: float = 5.0,
                  valign: str = "top") -> None:
-        self.argv = argv.split() if isinstance(argv, str) else list(argv)
+        try:
+            self.argv = shlex.split(argv) if isinstance(argv, str) else list(argv)
+        except ValueError as exc:       # unbalanced quotes
+            raise ValueError(f"command {argv!r}: {exc}") from None
         self.interval, self.timeout, self.valign = interval, timeout, valign
         # cmatrix (and its clones) leaves the terminal's last column unused for
         # wrap safety; ask it for one extra column so our screen is filled edge to edge

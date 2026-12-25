@@ -19,7 +19,20 @@ animated-fetch                        # or: python neural.py   (old entry point 
 
 From a checkout, use `pip install -e '.[dev,unicode]'` and run the tests with `pytest`.
 
-Put it in `~/.config/fish/config.fish` (or your shell rc) to run on every new terminal.
+### Run it in every new terminal
+
+Add one line to your shell's startup file:
+
+```bash
+animated-fetch --greet        # ~/.bashrc or ~/.zshrc
+```
+
+```fish
+status is-interactive; and animated-fetch --greet        # ~/.config/fish/config.fish
+```
+
+`--greet` plays for 4 seconds (`--greet 2.5` changes that). Any key ends it early, and everything you type goes to
+your shell. It prints nothing when there is no terminal, so `scp` and scripts are not affected.
 
 ## Demo
 
@@ -44,6 +57,7 @@ animated-fetch --config examples/cmatrix-mug.toml       # mug + cmatrix + system
 animated-fetch --info 'echo hello'                      # custom info text
 animated-fetch --egg water-tank --max-scale 0           # force the easter egg / unlimited zoom
 animated-fetch --once                                   # draw one frame and exit
+animated-fetch --greet                                  # short startup animation, for your shell rc
 animated-fetch --doctor                                 # check config, providers and backends
 animated-fetch --no-color                               # strip ANSI colors (or set NO_COLOR=1)
 python -m animated_fetch --once                         # module entry point
@@ -120,6 +134,7 @@ A scene or logo plugin that crashes on import is skipped with a warning in `--li
 In an interactive terminal: `space` (or `p`) pauses/resumes, `n` switches to the next scene (crossfaded),
 `s` saves the current frame to `animated-fetch-<timestamp>.ansi` in the working directory, and `?` (or `h`)
 toggles the key hints. `q`, Esc, or any other key quits, as before. Non-interactive `--once` output is unaffected.
+These keys are off with `--greet`.
 
 ## Config (`~/.config/animated-fetch/config.toml`)
 
@@ -146,6 +161,9 @@ start_line = 1
 end_line = 40
 refresh = 1.0           # reload when the file's mtime changes
 ```
+
+A `neural.toml` in the current folder is not loaded automatically, because a config can run commands;
+use `--config neural.toml`.
 
 Ready-to-edit configs live in `examples/` (`image.toml`, `command.toml`, `cmatrix.toml`,
 `cmatrix-mug.toml`, `dashboard.toml`). `animated-fetch --new-config` writes a commented starter file.

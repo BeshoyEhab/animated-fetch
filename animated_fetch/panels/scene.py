@@ -215,9 +215,12 @@ class ScenePanel:
 
     def _draw_canvas(self, pw: int, ph: int) -> Canvas:
         cv = self._paint(self.scene, self._watermark, self.internal_tick, pw, ph)
-        focus = self.scene.focus_y if self.scene.focus_y is not None else self.scene.height / 2
-        self.focus_row = int(focus * cv.sy) // 2
+        self.focus_row = self._focus_in(cv)
         return cv
+
+    def _focus_in(self, cv: Canvas) -> int:
+        focus = self.scene.focus_y if self.scene.focus_y is not None else self.scene.height / 2
+        return int(focus * cv.sy) // 2
 
     def _fade_frame(self, pw: int, ph: int, elapsed: float) -> tuple[Canvas, float] | None:
         if self._fade_scene is None:
@@ -304,7 +307,7 @@ class ScenePanel:
         lines = render_halfblocks(cv.rows, self.mode)
         left = max(0, (size.columns - cv.width) // 2)
         top = max(0, (size.rows - len(lines)) // 2)
-        self.focus_row += top
+        self.focus_row = self._focus_in(cv) + top   # not +=: a canvas can be rendered many times
         out = [" " * size.columns for _ in range(size.rows)]
         for k, line in enumerate(lines):
             if 0 <= top + k < size.rows:

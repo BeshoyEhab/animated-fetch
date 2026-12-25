@@ -21,6 +21,10 @@ python -m pytest -q
 - Keep changes focused and update `CHANGELOG.md` for user-visible changes.
 - If you also change the gallery or docs, commit each repository separately.
 
+## Releases
+
+Maintainers: see [RELEASING.md](RELEASING.md).
+
 ## Pull requests
 
 Include a short summary, tests you ran, and any new user-facing options. By contributing, you agree your work is licensed under the MIT License.

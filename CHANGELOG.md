@@ -3,12 +3,13 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-25
 
 ### Added
 - Golden frame snapshots, performance budgets, Ruff/mypy configs, pre-commit hooks, CI lint/type/build checks and an asciinema demo.
 - Rocking coffee liquid with travelling ripples and moving highlights in angled/top mug views, and latte art that gently follows the liquid.
 - `--greet [SECONDS]` for shell startup files: a short animation that leaves everything you type to the shell.
+- Tag-triggered PyPI Trusted Publishing workflow, release guide (`RELEASING.md`) and release metadata checks.
 
 ### Changed
 - `./neural.toml` is no longer loaded automatically, because a config can run commands and the current folder may not be trusted. Use `--config neural.toml`; `--doctor` reports an ignored file.

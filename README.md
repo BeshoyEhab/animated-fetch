@@ -1,16 +1,23 @@
 # animated-fetch
 
+[![CI](https://github.com/BeshoyEhab/animated-fetch/actions/workflows/ci.yml/badge.svg)](https://github.com/BeshoyEhab/animated-fetch/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/animated-fetch?color=blue&logo=pypi&logoColor=white)](https://pypi.org/project/animated-fetch/)
+
 A framework for **animated terminal art** next to your `fastfetch` / `neofetch` output.
 The art can be a vector **scene** (drawn at any size), an **image / GIF / video**, or the live output of a **command**.
 The Python mug is just the built-in example scene.
 
 | side | angled | top (latte art) | water tank (easter egg) |
 |---|---|---|---|
-| ![](previews/mug-side.gif) | ![](previews/mug-angled.gif) | ![](previews/mug-top.gif) | ![](previews/water-tank.gif) |
+| ![](https://raw.githubusercontent.com/BeshoyEhab/animated-fetch/main/previews/mug-side.gif) | ![](https://raw.githubusercontent.com/BeshoyEhab/animated-fetch/main/previews/mug-angled.gif) | ![](https://raw.githubusercontent.com/BeshoyEhab/animated-fetch/main/previews/mug-top.gif) | ![](https://raw.githubusercontent.com/BeshoyEhab/animated-fetch/main/previews/water-tank.gif) |
 
 ## Install
 
 ```bash
+pipx install animated-fetch
+pipx inject animated-fetch animated-fetch-gallery   # optional extra scenes
+
+# or inside a virtualenv
 pip install animated-fetch
 pip install 'animated-fetch[media]'   # + Pillow for images/GIFs (video also needs the ffmpeg binary)
 pip install 'animated-fetch[code]'    # + rich for syntax-highlighted source-code panels

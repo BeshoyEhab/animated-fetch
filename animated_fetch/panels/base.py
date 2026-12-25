@@ -13,6 +13,7 @@ class RenderContext:
     tick: int
     elapsed: float
     fps: int
+    paused: bool = False
 
 
 class Panel(Protocol):

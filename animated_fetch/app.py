@@ -99,7 +99,7 @@ class App:
         focus = getattr(art, "focus_row", None)
         info = frames["info"]
         nonblank = [i for i, line in enumerate(info.lines) if line.strip()]
-        if not focus or not nonblank:
+        if not focus or not nonblank or not getattr(self.panels["info"], "align_to_art", True):
             return info
         # keep the whole span from the first to the last text line: providers like
         # fastfetch use blank separator lines, so counting only nonblank lines and
@@ -204,7 +204,7 @@ class App:
                         else:
                             term.clear(plan.height)
                     t0 = time.monotonic()
-                    ctx = RenderContext(tick, elapsed, self.fps)
+                    ctx = RenderContext(tick, elapsed, self.fps, self.paused)
                     lines = self.compose(plan, ctx, size.columns)
                     lines = self.decorate(lines, max(0, size.columns - 1), t0)
                     self._last_lines = lines

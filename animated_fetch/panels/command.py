@@ -21,6 +21,9 @@ from ..frame import Frame, Size, strip_ansi, text_frame, visible_width
 from .base import RenderContext
 
 _CSI_RE = re.compile(r"\x1b\[([0-?]*)([ -/]*)([@-~])")
+# what follows ESC to open a control string (window title, clipboard, image data...), and what ends one
+_STRING_START = "]Pk_^X"
+_STRING_END_RE = re.compile(r"[\x07\x18\x1a\x1b]")
 # SGR attributes kept in command output (bold, dim, italic, underline, reverse) and what each reset code clears
 _ATTRS = (1, 2, 3, 4, 7)
 _ATTR_RESETS = {22: (1, 2), 23: (3,), 24: (4,), 27: (7,)}
@@ -46,6 +49,13 @@ class _Screen:
         self.style: _Style = _DEFAULT_STYLE
         self.fullscreen = False
         self._pending = ""
+        self._in_string = False
+
+    def reset(self) -> None:
+        """Start a new command: clear, and forget any color or unfinished sequence the last one left behind."""
+        self.clear()
+        self.style = _DEFAULT_STYLE
+        self._pending, self._in_string = "", False
 
     def _blank_row(self) -> list[tuple[str, tuple]]:
         return [(" ", _DEFAULT_STYLE)] * self.cols
@@ -164,6 +174,14 @@ class _Screen:
         self._pending = ""
         i, n = 0, len(data)
         while i < n:
+            if self._in_string:
+                end = _STRING_END_RE.search(data, i)
+                if end is None:
+                    return
+                self._in_string = False
+                # ESC is left in place: it starts either the closing ESC \\ or the next sequence
+                i = end.start() if end.group() == "\x1b" else end.end()
+                continue
             ch = data[i]
             if ch == "\x1b":
                 if i + 1 >= n:
@@ -184,6 +202,7 @@ class _Screen:
                         return
                     i += 3
                     continue
+                self._in_string = data[i + 1] in _STRING_START
                 i += 2
                 continue
             if ch == "\n":
@@ -264,7 +283,7 @@ class CommandPanel:
             with self._lock:
                 screen = self._screen
                 rows, cols = screen.rows, screen.cols
-                screen.clear()
+                screen.reset()
             env = dict(os.environ)
             env.setdefault("TERM", "xterm")
             env["COLUMNS"], env["LINES"] = str(cols + self._cols_bias), str(rows)

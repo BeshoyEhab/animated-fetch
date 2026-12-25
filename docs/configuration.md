@@ -89,7 +89,7 @@ Install `animated-fetch[code]` for syntax colors.
 | Key | Default | Meaning |
 |---|---|---|
 | `wrap` | `true` | Wrap long lines. `false` cuts them. |
-| `valign` | `"center"` | As above. In the default layout, text beside a scene always lines up with the art; use a `[layout]` to control it. |
+| `valign` | `"auto"` | `"auto"` lines the text up with the art beside it, or centers it inside a `[layout]`. Also `"top"`, `"center"` or `"bottom"`. |
 
 ### `type = "mug-classic"`
 
@@ -160,8 +160,5 @@ Both can be repeated.
 
 ## Known limits in 0.2
 
-- `info.valign` has no effect beside a scene in the default layout.
 - Command panels give programs a pipe, not a real terminal, so programs such as `btop` may not work.
-- A command that sets the window title prints that title as text in its panel.
-- Video keeps playing while the animation is paused.
 - Tested on Linux only.

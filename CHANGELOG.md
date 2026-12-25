@@ -9,7 +9,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Configuration guide (`docs/configuration.md`) covering every setting, troubleshooting and known limits.
 
 ### Fixed
-- The README used `info.valign=top` as an example, which has no effect beside a scene in the default layout.
+- `info.valign` now works beside a scene in the default layout. The new default, `"auto"`, lines the text up with the art as before.
+- Command panels no longer print window titles and other control strings as text.
+- A command stopped while printing in color no longer colors its next run.
+- Video stops while the animation is paused and continues from the same frame.
 
 ## [0.2.0] - 2026-12-25
 

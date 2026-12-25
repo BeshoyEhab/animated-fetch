@@ -60,6 +60,8 @@ class MediaPanel:
         self._frames: list[tuple[Any, float]] = []   # (PIL image RGBA, seconds)
         self._cache: OrderedDict[tuple, list[str]] = OrderedDict()
         self._video_lock = threading.Lock()
+        self._playing = threading.Event()
+        self._playing.set()
         self._video_frame: bytes | None = None
         self._video_proc: subprocess.Popen | None = None
         self._video_size: tuple[int, int] | None = None
@@ -168,10 +170,21 @@ class MediaPanel:
             buf = proc.stdout.read(size)
             if len(buf) < size:
                 break
-            with self._video_lock:
-                self._video_frame = buf
+            while not self._store_frame(proc, buf):
+                self._playing.wait(0.05)
+                nxt = time.monotonic()      # resume at normal speed instead of catching up
             nxt += 1 / self.fps
             time.sleep(max(0.0, nxt - time.monotonic()))
+
+    def _store_frame(self, proc: subprocess.Popen, buf: bytes) -> bool:
+        """Show *buf* next; False while paused, when it has to wait (ffmpeg then waits for us)."""
+        with self._video_lock:
+            if proc is not self._video_proc:
+                return True     # stopped or restarted: drop it
+            if not self._playing.is_set() and self._video_frame is not None:
+                return False
+            self._video_frame = buf
+            return True
 
     def _video_lines(self, raw: bytes, w: int, h: int) -> list[str]:
         if self.logo is None:
@@ -195,6 +208,10 @@ class MediaPanel:
                     elif now - self._pending_since >= self.RESIZE_DEBOUNCE:
                         self._start_video(w, h)
             with self._video_lock:
+                if ctx.paused:
+                    self._playing.clear()
+                else:
+                    self._playing.set()
                 raw = self._video_frame
             cur = self._video_size or target
             if raw and len(raw) == cur[0] * cur[1] * 3:

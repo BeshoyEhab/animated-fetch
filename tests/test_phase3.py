@@ -195,6 +195,8 @@ def test_video_pump_stores_raw_bytes_not_tuple_grid(tmp_path):
     panel = object.__new__(MediaPanel)
     panel.fps = 100
     panel._video_lock = threading.Lock()
+    panel._playing = threading.Event()
+    panel._playing.set()
     panel._video_proc = None
     panel._video_frame = None
     w, h = 2, 2

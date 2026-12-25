@@ -8,8 +8,10 @@ from .base import RenderContext
 class InfoPanel:
     """Text from an info provider, fetched once at start (it can take a while)."""
 
-    def __init__(self, provider: InfoProvider, valign: str = "center", wrap: bool = True) -> None:
-        self.provider, self.valign, self.wrap = provider, valign, wrap
+    def __init__(self, provider: InfoProvider, valign: str = "auto", wrap: bool = True) -> None:
+        # "auto" lines the text up with the art beside it, and centers it when there is none
+        self.align_to_art = valign == "auto"
+        self.provider, self.valign, self.wrap = provider, "center" if self.align_to_art else valign, wrap
         self.lines: list[str] | None = None
         self._frames: dict[tuple[int, int], Frame] = {}
         self._wrapped: dict[int, list[str]] = {}

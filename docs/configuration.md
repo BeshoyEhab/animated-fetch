@@ -1,0 +1,167 @@
+# Configuration guide
+
+Every setting for `animated-fetch` 0.2. For a quick start, see the [README](../README.md).
+
+## Where settings come from
+
+1. Built-in defaults.
+2. A config file: the one given with `--config PATH`, otherwise `~/.config/animated-fetch/config.toml`
+   (or `$XDG_CONFIG_HOME/animated-fetch/config.toml`).
+3. Command-line options, which win over the file.
+
+`animated-fetch --new-config` writes a starter file. `animated-fetch --doctor` shows which file is in use.
+
+A `neural.toml` in the current folder is **not** loaded by itself, because a config can run commands. Use
+`--config neural.toml` if you trust it.
+
+## Top-level settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `fps` | `10` | Frames per second. Higher is smoother and uses more CPU. |
+| `gap` | `3` | Empty columns (or rows) between panels. |
+| `color` | `"auto"` | `"auto"`, `"truecolor"` or `"256"`. Auto uses truecolor when `$COLORTERM` says so. |
+| `debug` | `false` | Accepted in the file; use the `--debug` option to print provider warnings. |
+
+## `[info]`: where the text comes from
+
+| Key | Default | Meaning |
+|---|---|---|
+| `providers` | `["fastfetch", "neofetch", "builtin"]` | Tried in order; the first one that returns text wins. Unknown names are skipped. |
+| `fastfetch_config` | none | A fastfetch config to use. Without it, `~/.config/fastfetch/neo.jsonc` is tried, then `config.jsonc`. |
+
+`--info 'some command'` replaces the providers for one run. If that command fails, the built-in info is shown.
+The text is read once at start; it does not refresh while the animation runs.
+
+## `[panels.NAME]`: what is drawn
+
+Each panel is a table with a `type`. Without a `[layout]`, you need exactly the two names `art` and `info`.
+If you write any `[panels.*]` table, the default panels are replaced, so define both.
+
+### `type = "scene"`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `scene` | `"mug"` | A name from `animated-fetch --list`. |
+| `logo` | the scene's own | A logo name, or `"none"`. |
+| `max_scale` | `"auto"` | Largest zoom. A number caps it; `0` removes the cap. |
+| `eggs` | `true` | Allow easter-egg scenes on huge terminals. |
+| `force_egg` | none | Always show this scene instead. |
+| `seed` | none | A number that makes the random parts repeatable. |
+
+Scenes add their own options, such as `view` and `steam` for the mug or `rocks` for Asteroids. `--list` shows them.
+
+### `type = "media"`
+
+Images and GIFs need Pillow (`animated-fetch[media]`). Video also needs `ffmpeg`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `path` | required | An image, GIF or video. `~` works. |
+| `fps` | `10` | Video frame rate. GIFs use their own timing. |
+| `loop` | `true` | Repeat at the end. |
+| `logo` | none | Adds a small logo badge in the corner. |
+
+### `type = "command"`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `argv` | required | A list, or a string with shell-style quotes. For pipes, use `sh -c '...'`. |
+| `interval` | `2.0` | Seconds to wait before running it again after it ends. |
+| `timeout` | `5.0` | Stop it after this many seconds. `0` lets it run until you quit. |
+| `valign` | `"top"` | `"top"`, `"center"` or `"bottom"`. |
+
+### `type = "code"`
+
+Install `animated-fetch[code]` for syntax colors.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `path` | required | The file to show. |
+| `language` | plain text | Language for syntax colors, such as `"python"`. |
+| `start_line` | `1` | First line to show. |
+| `end_line` | end of file | Last line to show. |
+| `refresh` | `0` | Any value above 0 reloads the file when it changes. |
+| `valign` | `"top"` | As above. |
+
+### `type = "info"`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `wrap` | `true` | Wrap long lines. `false` cuts them. |
+| `valign` | `"center"` | As above. In the default layout, text beside a scene always lines up with the art; use a `[layout]` to control it. |
+
+### `type = "mug-classic"`
+
+The original hand-drawn mug.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `profile` | `"auto"` | `"auto"`, `"big"` or `"small"`. |
+| `logo` | the original | A logo name, or `"none"`. |
+
+## `[layout]`: arranging panels
+
+A layout is a tree. Each node is either `{ panel = "NAME" }` or a split with a `type`, `children` and optional
+`ratios` (one number per child, equal by default).
+
+```toml
+[panels.art]
+type = "scene"
+scene = "mug"
+
+[panels.log]
+type = "command"
+argv = ["journalctl", "-n", "20", "-f"]
+timeout = 0
+
+[panels.info]
+type = "info"
+
+[layout]
+type = "columns"          # side by side; "rows" stacks
+ratios = [1.2, 1.0]
+children = [
+  { panel = "art" },
+  { type = "rows", children = [{ panel = "info" }, { panel = "log" }] },
+]
+```
+
+More complete files are in [`examples/`](../examples).
+
+## Changing settings from the command line
+
+| Option | Changes |
+|---|---|
+| `-o KEY=VALUE` | the `art` panel |
+| `--panel NAME.KEY=VALUE` | any panel, for example `--panel info.wrap=false` |
+
+Both can be repeated.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `NO_COLOR` | Any value removes all colors, like `--no-color`. |
+| `COLORTERM` | `truecolor` or `24bit` turns on full color in auto mode. |
+| `XDG_CONFIG_HOME` | Moves the config file. Your own scenes stay in `~/.config` unless the next variable is set. |
+| `ANIMATED_FETCH_SCENES` | Folder with your own scenes. Default: `~/.config/animated-fetch/scenes`. |
+
+## Troubleshooting
+
+| Problem | Try |
+|---|---|
+| Typed letters disappear, or `.ansi` files appear | Use `--greet` in your shell startup file. Plain `animated-fetch` uses `s`, `n`, `p`, `h` and space as shortcuts. |
+| The art is missing | The window is too small for it. Make it wider or taller. |
+| Colors look rough | Your terminal may not set `COLORTERM`; try `--color truecolor`. |
+| Wrong info text | `--debug` prints why a provider was skipped. |
+| A scene is missing | `--list` prints a warning for scenes that failed to load. |
+| No colors in a pipe or file | Expected: colors are removed when the output is not a terminal. |
+
+## Known limits in 0.2
+
+- `info.valign` has no effect beside a scene in the default layout.
+- Command panels give programs a pipe, not a real terminal, so programs such as `btop` may not work.
+- A command that sets the window title prints that title as text in its panel.
+- Video keeps playing while the animation is paused.
+- Tested on Linux only.

@@ -89,3 +89,30 @@ def test_publish_workflow_uses_tag_trusted_publishing_and_changelog_release():
     assert "CHANGELOG.md" in workflow
     assert "gh release create" in workflow
     assert "password:" not in workflow and "PYPI_API_TOKEN" not in workflow
+
+
+def test_configuration_guide_matches_the_code():
+    import inspect
+    import re
+
+    from animated_fetch.config import ALLOWED_INFO, ALLOWED_TOP, from_dict
+    from animated_fetch.layout import parse_layout
+    from animated_fetch.panels.code import CodePanel
+    from animated_fetch.panels.command import CommandPanel
+    from animated_fetch.panels.info import InfoPanel
+    from animated_fetch.panels.media import MediaPanel
+    from animated_fetch.panels.mug import MugPanel
+    from animated_fetch.panels.scene import ScenePanel
+
+    guide = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+    for key in (ALLOWED_TOP - {"info", "panels", "layout"}) | ALLOWED_INFO:
+        assert f"| `{key}` |" in guide, key
+    panels = {"scene": ScenePanel, "media": MediaPanel, "command": CommandPanel, "code": CodePanel,
+              "info": InfoPanel, "mug-classic": MugPanel}
+    for kind, cls in panels.items():
+        section = guide.split(f'### `type = "{kind}"`', 1)[1].split("\n##", 1)[0]
+        documented = set(re.findall(r"^\| `(\w+)` \|", section, re.M))
+        accepted = set(inspect.signature(cls).parameters) - {"color", "provider", "opts"}
+        assert documented == accepted, kind
+    for block in re.findall(r"```toml\n(.*?)```", guide, re.S):
+        parse_layout(from_dict(tomllib.loads(block)).layout)

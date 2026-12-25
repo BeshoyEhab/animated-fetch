@@ -3,6 +3,14 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
+## [Unreleased]
+
+### Added
+- Configuration guide (`docs/configuration.md`) covering every setting, troubleshooting and known limits.
+
+### Fixed
+- The README used `info.valign=top` as an example, which has no effect beside a scene in the default layout.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

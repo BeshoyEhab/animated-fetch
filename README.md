@@ -50,7 +50,7 @@ your shell. It prints nothing when there is no terminal, so `scp` and scripts ar
 ```bash
 animated-fetch --list                                   # scenes with descriptions/options, and logos
 animated-fetch --art mug -o view=top                    # camera above the cup
-animated-fetch --panel info.valign=top                  # override an option on any panel
+animated-fetch --panel info.wrap=false                  # override an option on any panel
 animated-fetch --new-config                             # write a starter config (never overwrites)
 animated-fetch --completions bash                       # completion script: bash | zsh | fish
 animated-fetch --man                                    # print the man page (roff)
@@ -145,6 +145,9 @@ These keys are off with `--greet`.
 
 ## Config (`~/.config/animated-fetch/config.toml`)
 
+Every setting, with troubleshooting and known limits, is in the
+[configuration guide](https://github.com/BeshoyEhab/animated-fetch/blob/main/docs/configuration.md).
+
 ```toml
 fps = 10
 gap = 3
@@ -159,7 +162,7 @@ scene = "mug"
 view = "side"
 logo = "python"
 
-# A source-code panel (optional: `pip install -e '.[code]'` adds rich highlighting)
+# A source-code panel (optional: `pip install 'animated-fetch[code]'` adds rich highlighting)
 [panels.code]
 type = "code"
 path = "~/src/app.py"
@@ -175,7 +178,7 @@ use `--config neural.toml`.
 Ready-to-edit configs live in `examples/` (`image.toml`, `command.toml`, `cmatrix.toml`,
 `cmatrix-mug.toml`, `dashboard.toml`). `animated-fetch --new-config` writes a commented starter file.
 Any option on any configured panel can be overridden from the command line with
-`--panel PANEL.KEY=VALUE` (repeatable), e.g. `--panel info.valign=top` or `--panel code.end_line=20`.
+`--panel PANEL.KEY=VALUE` (repeatable), e.g. `--panel info.wrap=false` or `--panel code.end_line=20`.
 Info lines soft-wrap to the available width instead of being clipped; set `wrap = false` on the
 `[panels.info]` table to keep single-line clipping.
 Streamed commands render into a small ANSI screen, so

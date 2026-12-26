@@ -15,6 +15,7 @@ import sys
 import threading
 import webbrowser
 from collections.abc import Mapping
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -119,6 +120,9 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path in PAGES:
             file, kind = PAGES[path]
             return (HERE / "web" / file).read_bytes(), kind
+        if method == "GET" and path == "/favicon.ico":
+            cat = drawing.load(HERE / "examples" / f"blinking-cat{SUFFIX}")
+            return gif.encode(replace(cat, frames=cat.frames[:1]), zoom=1), "image/gif"
         if (method, path) not in (("GET", "/api/start"), ("PUT", "/api/drawing"), ("POST", "/api/gif")):
             raise Refused(404, "not found")
         token = self.headers.get("X-Draw-Token", "")

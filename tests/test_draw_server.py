@@ -212,3 +212,8 @@ def test_completions_and_man_know_draw(capsys):
         assert "-draw" in completions.completion_script(shell) or "-l draw" in completions.completion_script(shell)
     assert main(["--man"]) == 0
     assert r"\-\-draw" in capsys.readouterr().out
+
+
+def test_page_icon(open_page):
+    status, body, headers = open_page()("GET", "/favicon.ico", X_Draw_Token=None)
+    assert status == 200 and body.startswith(b"GIF89a") and headers["Content-Type"] == "image/gif"

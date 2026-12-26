@@ -1,2 +1,80 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>animated-fetch</title></head><body></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw - animated-fetch</title>
+<link rel="stylesheet" href="/editor.css">
+<script type="module" src="/editor.js"></script>
+</head>
+<body>
+<div id="banner" role="alert" hidden><span id="banner-text"></span><span id="banner-actions"></span></div>
+
+<main id="start" hidden>
+  <h1>Draw <span class="name"></span></h1>
+  <p>Draw a picture, copy it, change it a little, and repeat. Your terminal plays the pictures in a loop.</p>
+  <h2>Start with a blank grid</h2>
+  <div class="cards">
+    <button type="button" data-size="24"><b>Small</b><span>24 x 24. Big, chunky pixels.</span></button>
+    <button type="button" data-size="48"><b>Medium</b><span>48 x 48. A good first choice.</span></button>
+    <button type="button" data-size="96"><b>Large</b><span>96 x 96. More detail, for tall terminals.</span></button>
+  </div>
+  <h2>Or change an example</h2>
+  <div class="cards" id="examples"></div>
+  <h2>Or use a drawing someone sent you</h2>
+  <label class="button" for="open">Open a drawing file</label>
+  <input id="open" type="file" accept=".json,application/json">
+</main>
+
+<div id="editor" hidden>
+  <header>
+    <h1 class="name"></h1>
+    <span id="status" role="status"></span>
+    <span class="grow"></span>
+    <button type="button" id="undo" title="Ctrl+Z">Undo</button>
+    <button type="button" id="redo" title="Ctrl+Shift+Z">Redo</button>
+    <button type="button" id="save">Save</button>
+    <button type="button" id="gif" class="main">Export GIF</button>
+  </header>
+
+  <section id="tools" aria-label="Tools and colors">
+    <div class="group" role="group" aria-label="Tools">
+      <button type="button" data-tool="pencil" title="B">Pencil</button>
+      <button type="button" data-tool="eraser" title="E">Eraser</button>
+      <button type="button" data-tool="fill" title="F">Fill</button>
+      <button type="button" data-tool="line" title="L">Line</button>
+      <button type="button" data-tool="rect">Rectangle</button>
+      <button type="button" data-tool="ellipse">Circle</button>
+      <label class="check"><input type="checkbox" id="filled"> Fill shapes</label>
+    </div>
+    <label class="picker">Color <input type="color" id="color" value="#ffa028"></label>
+    <div class="swatches" id="basic" role="group" aria-label="Basic colors"></div>
+    <h2 id="used-title">In this drawing</h2>
+    <div class="swatches" id="used" role="group" aria-labelledby="used-title"></div>
+  </section>
+
+  <section id="stage" aria-label="Drawing grid"><canvas id="grid" aria-label="Drawing grid"></canvas></section>
+
+  <section id="side" aria-label="Preview">
+    <h2>In your terminal</h2>
+    <div id="screen"><canvas id="preview" aria-label="Preview of the animation"></canvas></div>
+    <button type="button" id="play">Pause</button>
+    <label for="speed">Speed: <output id="speed-text" for="speed"></output></label>
+    <input type="range" id="speed" min="1" max="10" step="1">
+    <label class="check"><input type="checkbox" id="onion" checked> Show previous frame</label>
+  </section>
+
+  <section id="timeline" aria-label="Frames">
+    <div class="group">
+      <button type="button" id="copy" class="main">Copy frame</button>
+      <button type="button" id="add">New blank frame</button>
+      <button type="button" id="left">Move left</button>
+      <button type="button" id="right">Move right</button>
+      <button type="button" id="delete">Delete frame</button>
+      <span id="count"></span>
+    </div>
+    <div id="frames"></div>
+  </section>
+</div>
+</body>
+</html>

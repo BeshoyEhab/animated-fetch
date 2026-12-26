@@ -45,7 +45,7 @@ neural = "animated_fetch.cli:main"
 include = ["animated_fetch*"]
 
 [tool.setuptools.package-data]
-animated_fetch = ["man/*.1"]
+animated_fetch = ["man/*.1", "draw/web/*", "draw/examples/*"]
 
 [tool.setuptools.data-files]
 "share/man/man1" = ["animated_fetch/man/animated-fetch.1"]

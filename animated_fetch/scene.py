@@ -103,7 +103,14 @@ def _drawing_factory(name: str, path: Path) -> SceneFactory:
         from .scenes.drawing import DrawingScene
         return DrawingScene(drawing.load(path))
     factory.description = f"A drawing (edit it with --draw {name})"  # type: ignore[attr-defined]
+    factory.is_drawing = True  # type: ignore[attr-defined]
     return factory
+
+
+def name_is_taken(name: str) -> bool:
+    """Whether a scene that is not a drawing uses this name."""
+    load_plugins()
+    return name == "mug-classic" or (name in _SCENES and not hasattr(_SCENES[name], "is_drawing"))
 
 
 def _register_drawings() -> None:

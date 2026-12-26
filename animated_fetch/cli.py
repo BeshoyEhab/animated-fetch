@@ -136,6 +136,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--once", action="store_true", help="draw one frame and exit")
     ap.add_argument("--greet", nargs="?", type=greet_seconds, const=4.0, metavar="SECONDS",
                     help="for shell startup files: play briefly (default 4 seconds); what you type goes to the shell")
+    ap.add_argument("--draw", metavar="NAME", help="draw your own animation in the browser, or change one you made")
     ap.add_argument("--new-scene", metavar="NAME", help="create a starter scene you can edit (in ~/.config/animated-fetch/scenes)")
     ap.add_argument("--new-config", nargs="?", const="", metavar="PATH",
                     help="write a starter config (default: ~/.config/animated-fetch/config.toml)")
@@ -221,6 +222,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"animated-fetch: {exc}", file=sys.stderr)
             return 2
         return 0
+    if args.draw is not None:
+        from .draw.server import run
+        try:
+            return run(args.draw)
+        except (ValueError, OSError) as exc:
+            print(f"animated-fetch: {exc}", file=sys.stderr)
+            return 2
     if args.new_scene:
         from .scene import create_scene_file
         try:

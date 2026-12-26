@@ -4,7 +4,7 @@ from __future__ import annotations
 
 OPTIONS = (
     "--art --opt -o --info --fastfetch-config --config --fps --gap --color --images "
-    "--no-color --max-scale --no-eggs --egg --once --greet --new-scene --new-config "
+    "--no-color --max-scale --no-eggs --egg --once --greet --draw --new-scene --new-config "
     "--panel --list --doctor --debug --version --completions --man -h --help"
 )
 
@@ -21,7 +21,7 @@ _animated_fetch() {{
         --color) COMPREPLY=( $(compgen -W "auto truecolor 256" -- "$cur") ); return 0 ;;
         --images) COMPREPLY=( $(compgen -W "auto kitty off" -- "$cur") ); return 0 ;;
         --completions) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return 0 ;;
-        --info|--config|--fastfetch-config|--new-config|--new-scene|--panel) return 0 ;;
+        --info|--config|--fastfetch-config|--new-config|--draw|--new-scene|--panel) return 0 ;;
     esac
     COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
     return 0
@@ -49,6 +49,7 @@ _animated_fetch() {
         '--egg[force an easter-egg scene]:scene:' \\
         '--once[draw one frame and exit]' \\
         '--greet[play briefly at shell startup]::seconds:' \\
+        '--draw[draw your own animation in the browser]:name:' \\
         '--new-scene[create a starter scene]:name:' \\
         '--new-config[write a starter config]:path:_files' \\
         '--list[list scenes and logos]' \\
@@ -80,6 +81,7 @@ complete -c animated-fetch -l no-eggs -d 'Disable easter eggs'
 complete -c animated-fetch -l egg -d 'Force an easter-egg scene' -r
 complete -c animated-fetch -l once -d 'Draw one frame and exit'
 complete -c animated-fetch -l greet -d 'Play briefly at shell startup'
+complete -c animated-fetch -l draw -d 'Draw your own animation in the browser' -r
 complete -c animated-fetch -l new-scene -d 'Create a starter scene' -r
 complete -c animated-fetch -l new-config -d 'Write a starter config' -r
 complete -c animated-fetch -l list -d 'List scenes and logos'

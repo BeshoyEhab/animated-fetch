@@ -7,6 +7,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 - Sharp images in Kitty for scenes, pictures, GIFs and video, on by default there. `--images auto|kitty|off` and the `images` setting control it, and `--doctor` shows the result.
+- `python -m animated_fetch.preview --loop [FRAMES]` saves GIFs that restart without a visible jump. `--seeds N1 N2` changes the randomness and `--bg` sets the background color or makes it transparent.
 
 ### Changed
 - `--doctor` reports invalid settings in the config file, not only invalid TOML.

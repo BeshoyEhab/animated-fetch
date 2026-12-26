@@ -136,6 +136,16 @@ A fill is an `(r, g, b)` tuple or a shader `f(u, v) -> color` for gradients. Try
 python -m animated_fetch.preview bouncer -o bouncer.gif --frames 60
 ```
 
+For a GIF that restarts without a visible jump, use `--loop`, with an even number of frames if you want a specific length:
+
+```bash
+python -m animated_fetch.preview mug -o mug.gif --loop                       # 112 frames, 11.2 seconds
+python -m animated_fetch.preview mug -o mug.gif --loop 280 --bg transparent  # longer, no background box
+python -m animated_fetch.preview mug -o mug.gif --loop --seeds 12 77         # different steam
+```
+
+It warns when a length makes the shine or ripples jump. Scenes that never return to an earlier state cannot loop.
+
 ### Share scenes and logos as a package
 
 ```toml

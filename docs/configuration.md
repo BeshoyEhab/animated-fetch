@@ -1,6 +1,6 @@
 # Configuration guide
 
-Every setting for `animated-fetch` 0.2. For a quick start, see the [README](../README.md).
+Every setting for `animated-fetch` 0.3. For a quick start, see the [README](../README.md).
 
 ## Where settings come from
 
@@ -193,7 +193,7 @@ when frames take too long; resizing or switching scenes starts again at 4. Scree
 | A scene is missing | `--list` prints a warning for scenes that failed to load. |
 | No colors in a pipe or file | Expected: colors are removed when the output is not a terminal. |
 
-## Known limits in 0.2
+## Known limits in 0.3
 
 - Command panels give programs a pipe, not a real terminal, so programs such as `btop` may not work.
 - Tested on Linux only.

@@ -3,7 +3,7 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-26
 
 ### Added
 - `--draw NAME` opens a drawing page in the browser to make an animation frame by frame, with no programming and nothing extra to install. `--art NAME` plays it, and the page can export a GIF.
@@ -12,6 +12,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Changed
 - `--doctor` reports invalid settings in the config file, not only invalid TOML.
+- The `n` key skips scenes that cannot be loaded instead of getting stuck on them.
 
 ## [0.2.1] - 2026-12-26
 

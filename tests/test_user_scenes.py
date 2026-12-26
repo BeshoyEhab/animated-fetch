@@ -1,17 +1,6 @@
-import pytest
-
 from animated_fetch import scene as scene_mod
 from animated_fetch.canvas import Canvas
 from animated_fetch.cli import main
-
-
-@pytest.fixture
-def user_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("ANIMATED_FETCH_SCENES", str(tmp_path))
-    monkeypatch.setattr(scene_mod, "_loaded", False)
-    monkeypatch.setattr(scene_mod, "_SCENES", dict(scene_mod._SCENES))
-    monkeypatch.setattr(scene_mod, "PLUGIN_ERRORS", [])
-    return tmp_path
 
 
 def test_new_scene_creates_a_working_scene_without_editing_anything(user_dir, capsys):

@@ -6,10 +6,12 @@ import statistics
 import time
 
 from animated_fetch.canvas import Canvas
+from animated_fetch.drawing import Drawing
 from animated_fetch.frame import Size
 from animated_fetch.graphics import Graphics
 from animated_fetch.panels.base import RenderContext
 from animated_fetch.panels.scene import ScenePanel
+from animated_fetch.scenes.drawing import DrawingScene
 
 FRAME_BUDGET_SECONDS = 0.15
 CANVAS_BUDGET_SECONDS = 0.10
@@ -50,3 +52,11 @@ def test_dense_canvas_drawing_stays_within_budget():
 
     elapsed = _median_seconds(draw, repeats=5)
     assert elapsed < CANVAS_BUDGET_SECONDS, f"dense canvas took {elapsed * 1000:.1f} ms"
+
+
+def test_large_drawing_is_quick_to_enlarge():
+    """A 96x96 drawing shown as a sharp image has 4x4 pixels per cell."""
+    frame = bytes(i % 7 for i in range(96 * 96))
+    scene = DrawingScene(Drawing(96, 96, 10, ((1, 2, 3),) * 6, (frame,)))
+    elapsed = _median_seconds(lambda index: scene.draw(Canvas(384, 384, 96, 96), index))
+    assert elapsed < CANVAS_BUDGET_SECONDS, f"large drawing took {elapsed * 1000:.1f} ms"

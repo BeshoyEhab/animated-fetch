@@ -32,6 +32,10 @@ def reduce_frame(frame: bytes, w: int, h: int, pw: int, ph: int) -> bytes:
     if (w, h) == (pw, ph):
         return frame
     columns, out = _cells(w, pw), bytearray()
+    if pw >= w and ph >= h:             # enlarging: every pixel shows one cell
+        firsts = [xs[0] for xs in columns]
+        wide = [bytes([frame[y * w + x] for x in firsts]) for y in range(h)]
+        return b"".join(wide[ys[0]] for ys in _cells(h, ph))
     for rows in _cells(h, ph):
         lines = [frame[y * w:(y + 1) * w] for y in rows]
         out += bytes(_most_common([line[x] for line in lines for x in xs]) for xs in columns)

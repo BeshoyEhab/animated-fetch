@@ -216,10 +216,10 @@ def main(argv: list[str] | None = None) -> None:
             ap.error("use either --loop or --frames, not both")
         if args.loop != -1 and (args.loop < 2 or args.loop % 2):
             ap.error("--loop needs an even number of frames, 2 or more")
-        seeds = tuple(args.seeds or DEFAULT_SEEDS)
-        if seeds[0] == seeds[1]:
+        first, second = args.seeds or DEFAULT_SEEDS
+        if first == second:
             ap.error("--seeds needs two different numbers, or both halves look the same")
-        _write_loop(ap, args, opts, seeds)
+        _write_loop(ap, args, opts, (first, second))
         print(f"wrote {args.out}")
         return
     if args.seeds:

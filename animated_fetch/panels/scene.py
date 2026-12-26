@@ -166,9 +166,22 @@ class ScenePanel:
             return self.active
         current = self.active if self.active in names else (self.name if self.name in names else None)
         index = names.index(current) if current in names else -1
-        wanted = names[(index + 1) % len(names)]
-        if wanted == self.active:
-            return wanted
+        error: Exception | None = None
+        for step in range(1, len(names) + 1):       # step over scenes that cannot be loaded
+            wanted = names[(index + step) % len(names)]
+            if wanted == self.active:
+                break
+            try:
+                self._switch_to(wanted)
+            except Exception as exc:
+                error = exc
+            else:
+                return wanted
+        if error is not None:
+            raise error
+        return self.active
+
+    def _switch_to(self, wanted: str) -> None:
         old_name, old_opts, old_force = self.name, self.opts, self.force_egg
         try:
             self.name = wanted
@@ -178,7 +191,6 @@ class ScenePanel:
         except Exception:
             self.name, self.opts, self.force_egg = old_name, old_opts, old_force
             raise
-        return wanted
 
     def start(self) -> None:
         self.internal_tick = 0
@@ -298,7 +310,7 @@ class ScenePanel:
             self._sim_canvas = self._draw_canvas(pw, ph)
         self._has_rendered = True
 
-        if blend and self._prev_rows is not None:
+        if blend and getattr(self.scene, "blend", True) and self._prev_rows is not None:
             alpha = min(1.0, max(0.0, local * hz - target))
             rows = self._blend_rows(self._prev_rows, self._sim_canvas.rows, alpha)
         else:

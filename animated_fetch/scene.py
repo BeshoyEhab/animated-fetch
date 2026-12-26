@@ -97,6 +97,26 @@ def _load_user_scenes() -> None:
             _PLUGIN_SCENES.add(name)
 
 
+def _drawing_factory(name: str, path: Path) -> SceneFactory:
+    def factory(**_opts) -> Scene:       # like the starter scene, a drawing has no options of its own
+        from . import drawing
+        from .scenes.drawing import DrawingScene
+        return DrawingScene(drawing.load(path))
+    factory.description = f"A drawing (edit it with --draw {name})"  # type: ignore[attr-defined]
+    return factory
+
+
+def _register_drawings() -> None:
+    """Add drawings by file name; each file is only read when its scene is used."""
+    from .drawing import find_drawings
+    for name, path in find_drawings().items():
+        if name in _SCENES:
+            PLUGIN_ERRORS.append(f"{path.name}: another scene is already called {name!r}")
+            continue
+        _SCENES[name] = _drawing_factory(name, path)
+        _PLUGIN_SCENES.add(name)
+
+
 class Scene:
     """Base class. Subclass it, set width/height, implement draw()."""
 
@@ -105,6 +125,7 @@ class Scene:
     focus_y: float | None = None  # world y where info text should line up (default: middle)
     min_scale: float = 0.5        # smaller than this -> panel hides the scene
     sim_hz: float | None = None   # optional simulation rate override (default: SIM_HZ)
+    blend: bool = True            # fade between simulation steps; off for pixel art
     description: str = ""         # shown by --list
     options: ClassVar[dict[str, str]] = {}  # option name -> short value hint, shown by --list
 
@@ -154,6 +175,7 @@ def load_plugins() -> None:
             _SCENES[ep.name] = factory
             _PLUGIN_SCENES.add(ep.name)
     _load_user_scenes()
+    _register_drawings()
 
 
 def reset_plugins() -> None:

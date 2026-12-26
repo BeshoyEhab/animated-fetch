@@ -149,6 +149,17 @@ def parse(argv: list[str]) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+def broken_drawings() -> list[str]:
+    from .drawing import DrawingError, find_drawings, load
+    errors = []
+    for path in find_drawings().values():
+        try:
+            load(path)
+        except DrawingError as exc:
+            errors.append(str(exc))
+    return errors
+
+
 def doctor(args: argparse.Namespace) -> int:
     """Print a short diagnostic report without starting the animation."""
     from .config import LOCAL_PATH, find_config, from_dict, load_file
@@ -237,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print(f"  {' ' * width}  options: {option_text}")
         print("logos:", ", ".join(available_logos()))
-        for err in [*SCENE_ERRORS, *LOGO_ERRORS]:
+        for err in [*SCENE_ERRORS, *LOGO_ERRORS, *broken_drawings()]:
             print("warning:", err, file=sys.stderr)
         return 0
 

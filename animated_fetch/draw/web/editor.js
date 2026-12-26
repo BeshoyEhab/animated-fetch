@@ -16,28 +16,49 @@ let drawing = null, history = new model.History();
 let tool = "pencil", color = "#ffa028";
 let stroke = null;                  // while the pointer is down: { from, last, before, paint }
 let changes = 0, saved = 0;         // the drawing is saved when these are equal
-let saving = false, conflict = false, timer = 0;
+let saving = false, timer = 0;
+let conflict = null;                // the revision on disk, while someone has to choose which version to keep
+const unanswered = new Set();       // fingerprints of saves that got no answer
 let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---- server ----
 
-async function call(method, path, body, headers = {}) {
+async function call(method, path, body, { headers = {}, seconds = 10, read = "json" } = {}) {
   let answer;
   try {
-    answer = await fetch(path, { method, body, headers: { "X-Draw-Token": token, ...headers } });
-  } catch {
-    throw Object.assign(new Error("animated-fetch has stopped"), { status: 0 });
+    const signal = AbortSignal.timeout(seconds * 1000);
+    answer = await fetch(path, { method, body, signal, headers: { "X-Draw-Token": token, ...headers } });
+    if (answer.ok) return await answer[read]();
+  } catch (error) {
+    const reason = error.name === "TimeoutError" ? "animated-fetch is not answering" : "animated-fetch has stopped";
+    throw Object.assign(new Error(reason), { status: 0 });
   }
-  if (answer.ok) return answer;
   const problem = await answer.json().catch(() => ({}));
   throw Object.assign(new Error(problem.error || `error ${answer.status}`),
     { status: answer.status, revision: problem.revision });
 }
 
-const put = async (text) => {
-  const answer = await call("PUT", "/api/drawing", text, { "X-Revision": revision });
-  revision = (await answer.json()).revision;
+const fingerprint = async (text) => {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 };
+
+const send = async (text) => {
+  ({ revision } = await call("PUT", "/api/drawing", text, { headers: { "X-Revision": revision } }));
+};
+
+/** Save, knowing that an earlier save that got no answer may still have reached the disk. */
+async function put(text) {
+  try {
+    await send(text);
+  } catch (error) {
+    if (error.status === 0) unanswered.add(await fingerprint(text));
+    if (!unanswered.has(error.revision)) throw error;
+    revision = error.revision;                  // that "other version" is our own
+    await send(text);
+  }
+  unanswered.clear();
+}
 
 function changed() {
   changes++;
@@ -48,7 +69,9 @@ function changed() {
 
 async function save() {
   clearTimeout(timer);
-  if (saving || conflict || stroke) {         // whoever is in the way calls save() again when done
+  if (saving || stroke) return;               // both call save() again when done
+  if (conflict !== null) {
+    showConflict();
     return;
   }
   saving = true;
@@ -61,32 +84,46 @@ async function save() {
     hideBanner();
   } catch (error) {
     failed = true;
-    if (error.status === 409) askWhichToKeep(error.revision);
-    else showBanner(`Not saved: ${error.message}.`, ["Try again", save], ["Download drawing", downloadDrawing]);
+    if (error.status === 409) {
+      conflict = error.revision;
+      showConflict();
+    } else {
+      showBanner(`Not saved: ${error.message}.`, ["Try again", save], DOWNLOAD);
+    }
   }
   saving = false;
   showStatus();
   if (!failed && saved !== changes) save();
 }
 
-function askWhichToKeep(latest) {
-  conflict = true;
-  showBanner("This drawing changed in another window. Which one do you want to keep?",
-    ["Use mine", () => { revision = latest; conflict = false; hideBanner(); save(); }],
-    ["Load the other one", load]);
+const DOWNLOAD = ["Download drawing", downloadDrawing];
+
+function showConflict() {
+  const keepMine = () => {
+    revision = conflict;
+    conflict = null;
+    hideBanner();
+    save();
+  };
+  if (conflict === "none") {
+    showBanner("The file of this drawing was removed.", ["Save it again", keepMine], DOWNLOAD);
+  } else {
+    showBanner("This drawing changed in another window. Which one do you want to keep?",
+      ["Use mine", keepMine], ["Load the other one", load], DOWNLOAD);
+  }
 }
 
 async function load() {
   let start;
   try {
-    start = await (await call("GET", "/api/start")).json();
+    start = await call("GET", "/api/start");
   } catch (error) {
     const reason = error.status === 403 ? "Open this page with the link shown in the terminal" : `Cannot load: ${error.message}`;
-    showBanner(`${reason}.`, ["Try again", load]);
+    showBanner(`${reason}.`, ["Try again", load], ...(drawing ? [DOWNLOAD] : []));
     return;
   }
+  conflict = null;
   hideBanner();
-  conflict = false;
   ({ name, rows, revision } = start);
   document.title = `${name} - animated-fetch`;
   for (const el of document.querySelectorAll(".name")) el.textContent = name;
@@ -110,8 +147,8 @@ async function exportGif() {
   $("gif").disabled = true;
   $("gif").textContent = "Making GIF...";
   try {
-    const answer = await call("POST", "/api/gif", JSON.stringify(model.toJSON(drawing)));
-    download(await answer.blob(), `${name}.gif`);
+    const gif = await call("POST", "/api/gif", JSON.stringify(model.toJSON(drawing)), { seconds: 120, read: "blob" });
+    download(gif, `${name}.gif`);
   } catch (error) {
     showBanner(`The GIF could not be made: ${error.message}.`, ["Close", hideBanner]);
   }
@@ -127,7 +164,11 @@ function showBanner(text, ...actions) {
   $("banner").hidden = false;
 }
 
-function hideBanner() { $("banner").hidden = true; }
+/** Close the message; a question that still needs an answer comes back. */
+function hideBanner() {
+  $("banner").hidden = true;
+  if (conflict !== null) showConflict();
+}
 
 function showStatus() {
   const text = saving ? "Saving..." : saved !== changes ? "Not saved" : revision === "none" ? "" : "Saved";
@@ -213,6 +254,7 @@ function drawGrid() {
   cx.drawImage(layer, 0, 0, side, side);
 }
 
+let uses = null;                    // color counts for the preview, renewed after each change
 let shown = "", began = performance.now();
 
 function drawPreview(now) {
@@ -224,7 +266,7 @@ function drawPreview(now) {
   if (key === shown && !stroke) return;
   shown = key;
   const width = Math.min(size, rows * 2), canvas = $("preview");
-  paint(canvas, drawing, model.reduceFrame(frames[Math.max(0, index)], size, size, width, width), width);
+  paint(canvas, drawing, model.reduceFrame(frames[Math.max(0, index)], size, size, width, width, uses), width);
   canvas.style.width = canvas.style.height = `${Math.max(1, Math.floor(PREVIEW_WIDTH / width)) * width}px`;
 }
 
@@ -264,6 +306,7 @@ function swatches(box, colors) {
 
 /** Show everything again after a change. */
 function refresh() {
+  uses = model.countUses(drawing);
   drawGrid();
   drawFrames();
   swatches($("used"), model.usedColors(drawing).map((c) => drawing.palette[c - 1]));
@@ -279,6 +322,7 @@ function refresh() {
 
 function edit(next, isSaved) {
   drawing = next;
+  stroke = null;
   history = new model.History();
   if (isSaved) saved = changes;
   $("start").hidden = true;
@@ -348,6 +392,7 @@ function strokeTo([x, y]) {
 function strokeStart(event) {
   if (event.button !== 0 || stroke) return;
   event.preventDefault();
+  document.activeElement.blur();              // or the next key would go to the last button or slider used
   history.push(drawing);
   const c = tool === "eraser" ? 0 : model.colorIndex(drawing, color);
   if (c < 0) {
@@ -426,6 +471,11 @@ addEventListener("keydown", (event) => {
   } else if (KEYS[key] && !stroke) {
     pickTool(KEYS[key]);
   }
+});
+
+// After a mouse click, Space should pause the preview and not press the same button again.
+addEventListener("click", (event) => {
+  if (event.detail > 0) event.target.closest("button")?.blur();
 });
 
 addEventListener("beforeunload", (event) => { if (saved !== changes) event.preventDefault(); });

@@ -11,9 +11,9 @@ import json
 import os
 import secrets
 import shutil
+import subprocess
 import sys
 import threading
-import webbrowser
 from collections.abc import Mapping
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -169,6 +169,13 @@ def should_open_browser(env: Mapping[str, str], platform: str) -> bool:
     return not platform.startswith("linux") or bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
 
 
+def open_browser(url: str) -> None:
+    """Open the page from a separate process: some browsers make Python wait until they are closed,
+    and Ctrl+C in this terminal must not close the browser."""
+    subprocess.Popen([sys.executable, "-I", "-m", "webbrowser", url], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def run(name: str) -> int:
     path = drawing.drawing_path(name)
     if name_is_taken(name):
@@ -180,7 +187,7 @@ def run(name: str) -> int:
           f"Play it with:  animated-fetch --art {name}", flush=True)
     try:
         if should_open_browser(os.environ, sys.platform):
-            webbrowser.open(server.url)
+            open_browser(server.url)
         server.serve_forever()
     except KeyboardInterrupt:
         print()

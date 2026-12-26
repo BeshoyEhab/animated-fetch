@@ -150,6 +150,15 @@ test("undo and redo restore pixels, frames, order, colors, speed and position", 
   assert.equal(h.redo(d), false);
 });
 
+test("countUses covers every frame", () => {
+  const d = m.newDrawing(24);
+  d.palette = ["#111111", "#222222"];
+  m.line(d.frames[0], 24, 0, 0, 3, 0, 1);
+  m.copyFrame(d, 0);
+  m.line(d.frames[1], 24, 0, 1, 1, 1, 2);
+  assert.deepEqual([...m.countUses(d)].slice(1, 4), [8, 2, 0]);
+});
+
 test("undo history is limited", () => {
   const small = m.newDrawing(24), h = new m.History();
   for (let k = 0; k < 150; k++) h.push(small);
@@ -166,6 +175,6 @@ test("undo history is limited", () => {
 
 for (const c of cases) {
   test(`reduceFrame: ${c.name}`, () => {
-    assert.deepEqual([...m.reduceFrame(Uint8Array.from(c.frame), c.w, c.h, c.pw, c.ph)], c.expected);
+    assert.deepEqual([...m.reduceFrame(Uint8Array.from(c.frame), c.w, c.h, c.pw, c.ph, c.uses)], c.expected);
   });
 }

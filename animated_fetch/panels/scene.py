@@ -149,6 +149,8 @@ class ScenePanel:
             cap = 1.1 * max(1.0, (self._cap_rows / 36) ** 2)
         if cap:
             s = min(s, float(cap))
+        if s > 1 and getattr(sc, "whole_zoom", False):
+            s = float(int(s))
         if s < sc.min_scale:
             return None
         return s, max(1, min(avail.columns, int(sc.width * s))), max(2, min(avail.rows * 2, int(sc.height * s)) // 2 * 2)

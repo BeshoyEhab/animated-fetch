@@ -133,6 +133,7 @@ class Scene:
     min_scale: float = 0.5        # smaller than this -> panel hides the scene
     sim_hz: float | None = None   # optional simulation rate override (default: SIM_HZ)
     blend: bool = True            # fade between simulation steps; off for pixel art
+    whole_zoom: bool = False      # only enlarge 2x, 3x...; keeps pixel art even
     description: str = ""         # shown by --list
     options: ClassVar[dict[str, str]] = {}  # option name -> short value hint, shown by --list
 

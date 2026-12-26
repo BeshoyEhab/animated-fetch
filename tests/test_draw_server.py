@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -217,3 +218,36 @@ def test_completions_and_man_know_draw(capsys):
 def test_page_icon(open_page):
     status, body, headers = open_page()("GET", "/favicon.ico", X_Draw_Token=None)
     assert status == 200 and body.startswith(b"GIF89a") and headers["Content-Type"] == "image/gif"
+
+
+def test_browser_that_stays_in_the_foreground(user_dir, tmp_path):
+    """BROWSER=brave and similar make Python wait for the browser, which waits for the page."""
+    log, script = tmp_path / "log", tmp_path / "browser"
+    script.write_text(f"""#!{sys.executable}
+import os, sys, time, urllib.request
+status = urllib.request.urlopen(sys.argv[1], timeout=4).status
+with open({str(log)!r} + ".new", "w") as f:
+    f.write(f"{{status}} {{os.getpid()}}")
+os.rename({str(log)!r} + ".new", {str(log)!r})
+time.sleep(20)
+""")
+    script.chmod(0o755)
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "BROWSER": str(script), "DISPLAY": ":0",
+           "PATH": str(tmp_path)}       # no desktop tools: they search every app for an unknown browser
+    env.pop("SSH_CONNECTION", None)
+    proc = subprocess.Popen([sys.executable, "-m", "animated_fetch", "--draw", "my-cat"], env=env,
+                            stdout=subprocess.DEVNULL, start_new_session=True)
+    browser = None
+    try:
+        deadline = time.monotonic() + 8
+        while not log.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert log.exists(), "the page did not answer the browser"
+        status, browser = map(int, log.read_text().split())
+        assert status == 200
+        assert os.getsid(browser) != proc.pid       # so Ctrl+C in the terminal does not close it
+    finally:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        if browser:
+            os.kill(browser, signal.SIGKILL)

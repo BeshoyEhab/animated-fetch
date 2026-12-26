@@ -161,7 +161,7 @@ def test_one_frame_drawing_plays(user_dir):
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
 def test_reduce_frame_cases(case):
     from animated_fetch.scenes.drawing import reduce_frame
-    got = reduce_frame(bytes(case["frame"]), case["w"], case["h"], case["pw"], case["ph"])
+    got = reduce_frame(bytes(case["frame"]), case["w"], case["h"], case["pw"], case["ph"], case.get("uses"))
     assert list(got) == case["expected"]
 
 
@@ -172,6 +172,36 @@ def test_thin_lines_survive_small_terminals(small):
         line = bytes(1 if i % 48 == x else 0 for i in range(48 * 48))
         got = reduce_frame(line, 48, 48, small, small)
         assert all(any(got[y * small:(y + 1) * small]) for y in range(small))
+
+
+@pytest.mark.parametrize(("size", "small"), [(48, 46), (48, 38), (96, 78), (96, 46), (96, 38)])
+def test_thin_lines_survive_on_a_filled_background(size, small):
+    from animated_fetch.scenes.drawing import reduce_frame
+    for x in range(size):
+        line = bytes(2 if i % size == x else 1 for i in range(size * size))
+        got = reduce_frame(line, size, size, small, small)
+        assert all(2 in got[y * small:(y + 1) * small] for y in range(small)), x
+
+
+@pytest.mark.parametrize(("lines", "size", "columns"), [
+    (24, 48, 46), (26, 48, 48), (30, 48, 48), (40, 48, 48), (60, 48, 96), (30, 24, 24), (40, 24, 24)])
+def test_drawings_only_grow_by_whole_numbers(user_dir, lines, size, columns):
+    """Anything in between makes some cells wider than others."""
+    save_as(user_dir, "my-cat", make(size))
+    panel = ScenePanel("my-cat", eggs=False)
+    got = panel.preferred_size(Size(200, lines - 1))
+    assert (got.columns, got.rows) == (columns, columns // 2)
+
+
+def test_colors_do_not_flicker_when_shrunk(user_dir):
+    """The same cells look the same in every frame, whatever else is in the frame."""
+    top = bytes([1, 2]) * 24 + bytes(48 * 23)
+    frames = (top + bytes([1]) * 48 * 24, top + bytes([2]) * 48 * 24)
+    save_as(user_dir, "my-cat", Drawing(48, 48, 8, (ORANGE, BLUE), frames))
+    size = Size(24, 12)
+    panel = panel_for("my-cat", size)
+    first = panel.build_canvas(size, 0.0).rows[0]
+    assert panel.build_canvas(size, 1 / 8).rows[0] == first
 
 
 def test_startup_does_not_read_drawings(user_dir, monkeypatch):

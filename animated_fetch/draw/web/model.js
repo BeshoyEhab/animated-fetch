@@ -181,19 +181,26 @@ function cover(cells, pixels) {
   return owned;
 }
 
-/** Same rule as reduce_frame in scenes/drawing.py; tests/reduce_cases.json checks both. */
-export function reduceFrame(frame, w, h, pw, ph) {
+/** How many cells use each palette number, over the whole drawing. */
+export function countUses(drawing) {
+  const uses = new Uint32Array(MAX_COLORS + 1);
+  for (const frame of drawing.frames) for (const c of frame) uses[c]++;
+  return uses;
+}
+
+/**
+ * Shrinking keeps the rarest color, so thin lines stay visible.
+ * Same rule as reduce_frame in scenes/drawing.py; tests/reduce_cases.json checks both.
+ */
+export function reduceFrame(frame, w, h, pw, ph, uses = countUses({ frames: [frame] })) {
   const out = new Uint8Array(pw * ph), columns = cover(w, pw), rows = cover(h, ph);
-  const counts = new Uint16Array(MAX_COLORS + 1);
   for (let j = 0; j < ph; j++) {
     for (let i = 0; i < pw; i++) {
       let best = 0;
-      counts.fill(0);
-      for (const y of rows[j]) for (const x of columns[i]) counts[frame[y * w + x]]++;
       for (const y of rows[j]) {
         for (const x of columns[i]) {
           const c = frame[y * w + x];
-          if (c && (!best || counts[c] > counts[best] || (counts[c] === counts[best] && c < best))) best = c;
+          if (c && (!best || uses[c] < uses[best] || (uses[c] === uses[best] && c < best))) best = c;
         }
       }
       out[j * pw + i] = best;

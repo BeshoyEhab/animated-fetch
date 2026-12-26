@@ -162,8 +162,9 @@ your own scenes. It holds only pictures and never runs code. Use `scene = "NAME"
 | Colors | 255 |
 
 - **Terminal size:** full size needs one column per grid cell and one row per two cells, plus a row for the prompt: 25
-  rows for 48x48. Smaller terminals shrink the drawing but keep thin lines. The preview uses the height your terminal
-  had when you started; a narrow window can shrink the drawing further.
+  rows for 48x48. Smaller terminals shrink the drawing and favor its rarest colors, so thin lines stay visible. Large
+  ones enlarge it 2x, 3x and so on, never in between, to keep the pixels even. The preview uses the height your
+  terminal had when you started; a narrow window can shrink the drawing further.
 - **Stopping:** the page works until you press Ctrl+C in the terminal. After that it can only download your drawing.
 - **Over SSH:** the link is printed instead of opened. Forward its port from your own computer, then open the link there:
   `ssh -L PORT:127.0.0.1:PORT your-server`.

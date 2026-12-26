@@ -215,6 +215,7 @@ built in via `--completions bash|zsh|fish`.
 ```
 canvas.py   resolution-independent pixels + half-block renderer
 graphics.py real images in Kitty
+drawing.py  drawing files       gif.py     GIF export        draw/      drawing page and its server
 scene.py    Scene base class, registry, entry-point loading
 steam.py    steam physics        logos.py   logo registry
 scenes/     mug, water-tank      panels/    scene, media, command, code, info, mug-classic
@@ -228,7 +229,26 @@ Resizing the terminal redraws in place rather than clearing the screen.
 
 ## Make your own animation
 
-No packaging needed:
+### Draw it
+
+No programming needed:
+
+```bash
+animated-fetch --draw my-cat     # opens a drawing page in your browser
+animated-fetch --art my-cat      # play it
+```
+
+![The drawing page](https://raw.githubusercontent.com/BeshoyEhab/animated-fetch/main/previews/draw.png)
+
+Draw a picture, copy it, change it a little, and repeat. Start from a blank grid or an example; the preview shows how it
+will look in your terminal. It saves by itself, and `--draw my-cat` opens it again. The page runs only on your computer.
+
+To share a drawing, send the file `~/.config/animated-fetch/scenes/my-cat.drawing.json`. The other person opens it from
+the start screen of `--draw`. **Export GIF** makes a GIF for anywhere else.
+
+### Program it
+
+For movement a flipbook cannot do. No packaging needed:
 
 ```bash
 animated-fetch --new-scene my-ball     # writes ~/.config/animated-fetch/scenes/my_ball.py

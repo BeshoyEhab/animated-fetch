@@ -148,6 +148,26 @@ Both can be repeated.
 | `XDG_CONFIG_HOME` | Moves the config file. Your own scenes stay in `~/.config` unless the next variable is set. |
 | `ANIMATED_FETCH_SCENES` | Folder with your own scenes. Default: `~/.config/animated-fetch/scenes`. |
 
+## Drawings
+
+`animated-fetch --draw NAME` makes and changes drawings. Each one is a file, `NAME.drawing.json`, in the same folder as
+your own scenes. It holds only pictures and never runs code. Use `scene = "NAME"` to play it from the config file.
+
+| Limit | Value |
+|---|---|
+| Name | Lowercase letters, digits and dashes; not the name of another scene |
+| Grid | 24x24, 48x48 or 96x96 |
+| Frames | 200 |
+| Speed | 1 to 10 frames per second |
+| Colors | 255 |
+
+- **Terminal size:** full size needs one column per grid cell and one row per two cells, plus a row for the prompt: 25
+  rows for 48x48. Smaller terminals shrink the drawing but keep thin lines. The preview uses the height your terminal
+  had when you started; a narrow window can shrink the drawing further.
+- **Stopping:** the page works until you press Ctrl+C in the terminal. After that it can only download your drawing.
+- **Over SSH:** the link is printed instead of opened. Forward its port from your own computer, then open the link there:
+  `ssh -L PORT:127.0.0.1:PORT your-server`.
+
 ## Sharp images
 
 In Kitty 0.28 or newer, scenes, pictures, GIFs and video are real images. Colored blocks are used instead:

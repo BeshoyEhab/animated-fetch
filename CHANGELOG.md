@@ -6,6 +6,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ## [Unreleased]
 
 ### Added
+- `--draw NAME` opens a drawing page in the browser to make an animation frame by frame, with no programming and nothing extra to install. `--art NAME` plays it, and the page can export a GIF.
 - Sharp images in Kitty for scenes, pictures, GIFs and video, on by default there. `--images auto|kitty|off` and the `images` setting control it, and `--doctor` shows the result.
 - `python -m animated_fetch.preview --loop [FRAMES]` saves GIFs that restart without a visible jump. `--seeds N1 N2` changes the randomness and `--bg` sets the background color or makes it transparent.
 

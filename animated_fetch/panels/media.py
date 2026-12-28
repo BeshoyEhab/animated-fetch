@@ -11,7 +11,7 @@ from collections import OrderedDict
 from dataclasses import replace
 from typing import Any
 
-from ..canvas import blit, render_halfblocks, render_halfblocks_rgb, render_halfblocks_rgba
+from ..canvas import blit, enlarge, fit_pixel_size, render_halfblocks, render_halfblocks_rgb, render_halfblocks_rgba
 from ..color import detect_mode, lerp
 from ..frame import Frame, Size
 from ..graphics import DIACRITICS, MAX_DETAIL, Graphics, Image, ImageSlot, pack_rgba
@@ -59,10 +59,11 @@ class MediaPanel:
     VIDEO_PIXELS = 400_000          # larger video frames cost more to send than they show
 
     def __init__(self, path: str, color: str = "auto", fps: int = 10, loop: bool = True,
-                 logo: str | None = None) -> None:
+                 logo: str | None = None, pixel_size: int = 0) -> None:
         path = os.path.expanduser(path)
         self.path, self.mode, self.fps, self.loop = path, detect_mode(color), fps, loop
         self.logo = resolve_logo(logo)
+        self.pixel_size = pixel_size        # 0: images where possible, otherwise blocks of this size
         self.is_video = path.lower().endswith(VIDEO_EXT)
         self.Image: Any
         self.ImageSequence: Any
@@ -94,9 +95,13 @@ class MediaPanel:
         self._total = sum(d for _, d in self._frames)
 
     # ---- geometry ----
-    def _target(self, avail: Size, src_w: int, src_h: int) -> tuple[int, int]:
+    def _target(self, avail: Size, src_w: int, src_h: int) -> tuple[int, int, int]:
+        """Columns per art pixel, and the art's size in art pixels."""
         s = min(avail.columns / src_w, avail.rows * 2 / src_h)
-        return max(1, int(src_w * s)), max(2, int(src_h * s) // 2 * 2)
+        n = fit_pixel_size(self.pixel_size, avail.columns, avail.rows)
+        if n > 1:       # 1e-9: fitting the size this returned must return it again
+            return n, max(1, int(src_w * s / n + 1e-9)), max(1, int(src_h * s / n + 1e-9))
+        return n, max(1, int(src_w * s)), max(2, int(src_h * s) // 2 * 2)
 
     def _src_size(self) -> tuple[int, int]:
         if self._frames:
@@ -104,8 +109,8 @@ class MediaPanel:
         return self._video_src
 
     def preferred_size(self, available: Size) -> Size:
-        w, h = self._target(available, *self._src_size())
-        return Size(w, h // 2)
+        n, w, h = self._target(available, *self._src_size())
+        return Size(w * n, (h * n + 1) // 2)
 
     def start(self) -> None:
         pass
@@ -149,8 +154,8 @@ class MediaPanel:
             self._image_cache.move_to_end(key)
         return raw
 
-    def _rows_for(self, index: int, w: int, h: int) -> list[str]:
-        key = (index, w, h)
+    def _rows_for(self, index: int, w: int, h: int, n: int = 1) -> list[str]:
+        key = (index, w, h, n)
         cached = self._cache.get(key)
         if cached is not None:
             if hasattr(self._cache, "move_to_end"):
@@ -158,10 +163,10 @@ class MediaPanel:
             return cached
         img = self._frames[index][0].resize((w, h), self.Image.LANCZOS)
         raw = img.tobytes()
-        if self.logo is None:
+        if self.logo is None and n == 1:
             lines = render_halfblocks_rgba(raw, w, h, self.mode)
         else:
-            lines = render_halfblocks(self._overlay_logo(_unpack(raw, w, h, 4), w, h), self.mode)
+            lines = render_halfblocks(enlarge(self._overlay_logo(_unpack(raw, w, h, 4), w, h), n), self.mode)
         self._cache[key] = lines
         if hasattr(self._cache, "popitem"):
             while len(self._cache) > self.CACHE_SIZE:
@@ -212,10 +217,10 @@ class MediaPanel:
             self._video_frame = buf
             return True
 
-    def _video_lines(self, raw: bytes, w: int, h: int) -> list[str]:
-        if self.logo is None:
+    def _video_lines(self, raw: bytes, w: int, h: int, n: int = 1) -> list[str]:
+        if self.logo is None and n == 1:
             return render_halfblocks_rgb(raw, w, h, self.mode)
-        return render_halfblocks(self._overlay_logo(_unpack(raw, w, h, 3), w, h), self.mode)
+        return render_halfblocks(enlarge(self._overlay_logo(_unpack(raw, w, h, 3), w, h), n), self.mode)
 
     def _video_image(self, raw: bytes, w: int, h: int, columns: int, rows: int) -> Image:
         if self.logo is None:
@@ -233,8 +238,8 @@ class MediaPanel:
         return replace(graphics, detail=detail)
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
-        w, h = self._target(size, *self._src_size())        # on screen: columns, half rows
-        graphics = ctx.graphics if size.rows <= len(DIACRITICS) else None
+        n, w, h = self._target(size, *self._src_size())     # n = 1: columns and half rows on screen
+        graphics = ctx.graphics if size.rows <= len(DIACRITICS) and not self.pixel_size else None
         image: Image | None = None
         if self.is_video:
             target = (w, h)
@@ -242,16 +247,18 @@ class MediaPanel:
                 target = self._video_graphics(graphics, w, h // 2).pixels(w, h // 2)
             raw, cur = self._video_frame_for(target, ctx.paused)
             if raw is None:
-                lines = [" " * w for _ in range(h // 2)]
+                lines = [" " * w * n for _ in range((h * n + 1) // 2)]
+                w *= n
             elif graphics is not None:
                 image = self._video_image(raw, *cur, w, h // 2)
             else:
-                w = cur[0]
-                lines = self._video_lines(raw, *cur)
+                lines = self._video_lines(raw, *cur, n)
+                w = cur[0] * n
         else:
             index = self._frame_index(ctx.elapsed)
             if graphics is None:
-                lines = self._rows_for(index, w, h)
+                lines = self._rows_for(index, w, h, n)
+                w *= n
             else:
                 if len(self._frames) == 1:      # drawn once, so it can use every pixel of its cells
                     graphics = replace(graphics, detail=graphics.cell_width)

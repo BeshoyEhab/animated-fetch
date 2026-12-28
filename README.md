@@ -51,6 +51,12 @@ animated-fetch --images off      # always use blocks
 animated-fetch --images kitty    # try images in another terminal that supports Kitty's Unicode placeholders
 ```
 
+For a pixel art look in any terminal, choose how many columns wide each pixel is:
+
+```bash
+animated-fetch --pixel-size 2    # or pixel_size = 2 in the config; 0 turns it off
+```
+
 Sharp scenes use more CPU. If frames take too long, the detail drops by itself to keep the animation smooth.
 
 ## Demo

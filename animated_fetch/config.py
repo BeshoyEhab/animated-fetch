@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 DEFAULT_PATH = "~/.config/animated-fetch/config.toml"
 LOCAL_PATH = "neural.toml"  # old auto-loaded name; now only read through --config
-ALLOWED_TOP = {"fps", "gap", "color", "images", "debug", "info", "panels", "layout"}
+ALLOWED_TOP = {"fps", "gap", "color", "images", "pixel_size", "debug", "info", "panels", "layout"}
 ALLOWED_INFO = {"providers", "fastfetch_config"}
 COLOR_MODES = ("auto", "truecolor", "256")
 IMAGE_MODES = ("auto", "kitty", "off")
@@ -20,6 +20,7 @@ class AppConfig:
     gap: int = 3
     color: str = "auto"
     images: str = "auto"
+    pixel_size: int = 0     # 0: as sharp as the terminal allows
     debug: bool = False
     once: bool = False
     providers: list[str] = field(default_factory=lambda: ["fastfetch", "neofetch", "builtin"])
@@ -74,6 +75,12 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def check_pixel_size(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError("pixel_size must be an integer >= 0")
+    return value
+
+
 def from_dict(data: dict) -> AppConfig:
     if not isinstance(data, dict):
         raise ValueError("config must be a TOML table")
@@ -101,6 +108,8 @@ def from_dict(data: dict) -> AppConfig:
         if value not in IMAGE_MODES:
             raise ValueError(f"images must be one of: {', '.join(IMAGE_MODES)}")
         cfg.images = value
+    if "pixel_size" in data:
+        cfg.pixel_size = check_pixel_size(data["pixel_size"])
     if "debug" in data:
         value = data["debug"]
         if not isinstance(value, bool):

@@ -207,6 +207,18 @@ def _halfblock_row(pairs, quant, mode: str) -> str:
     return "".join(line) + "\x1b[0m"
 
 
+def enlarge(rows: list[list[RGB | None]], n: int) -> list[list[RGB | None]]:
+    """Turn every pixel into an n x n square."""
+    if n == 1:
+        return rows
+    return [wide for row in rows for wide in [[c for c in row for _ in range(n)]] for _ in range(n)]
+
+
+def fit_pixel_size(wanted: int, columns: int, rows: int) -> int:
+    """The pixel size to use in an area: as wanted, but never larger than the area."""
+    return max(1, min(wanted, columns, rows))
+
+
 def render_halfblocks(rows: list[list[RGB | None]], mode: str = "truecolor") -> list[str]:
     """Pixel rows -> text lines. Each text row packs two pixel rows into '▀▄█'."""
     quant = (lambda c: c) if mode == "truecolor" else (lambda c: None if c is None else _q(c))

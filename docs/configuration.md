@@ -22,6 +22,7 @@ A `neural.toml` in the current folder is **not** loaded by itself, because a con
 | `gap` | `3` | Empty columns (or rows) between panels. |
 | `color` | `"auto"` | `"auto"`, `"truecolor"` or `"256"`. Auto uses truecolor when `$COLORTERM` says so. |
 | `images` | `"auto"` | `"auto"` draws real images in Kitty, `"kitty"` always, `"off"` never. `--images` does the same. |
+| `pixel_size` | `0` | `1` or more draws scenes, pictures, GIFs and video in blocks this many columns wide, never as images. `--pixel-size` does the same; a scene or media panel can have its own `pixel_size`. |
 | `debug` | `false` | Accepted in the file; use the `--debug` option to print provider warnings. |
 
 ## `[info]`: where the text comes from
@@ -49,6 +50,7 @@ If you write any `[panels.*]` table, the default panels are replaced, so define 
 | `eggs` | `true` | Allow easter-egg scenes on huge terminals. |
 | `force_egg` | none | Always show this scene instead. |
 | `seed` | none | A number that makes the random parts repeatable. |
+| `pixel_size` | the top-level one | Block size for this panel only; `0` allows images again. |
 
 Scenes add their own options, such as `view` and `steam` for the mug or `rocks` for Asteroids. `--list` shows them.
 
@@ -62,6 +64,7 @@ Images and GIFs need Pillow (`animated-fetch[media]`). Video also needs `ffmpeg`
 | `fps` | `10` | Video frame rate. GIFs use their own timing. |
 | `loop` | `true` | Repeat at the end. |
 | `logo` | none | Adds a small logo badge in the corner. |
+| `pixel_size` | the top-level one | Block size for this panel only; `0` allows images again. |
 
 ### `type = "command"`
 
@@ -175,6 +178,7 @@ In Kitty 0.28 or newer, scenes, pictures, GIFs and video are real images. Colore
 
 - in other terminals, unless you set `images = "kitty"` (they need Kitty's Unicode placeholders; not tested yet);
 - inside tmux or screen, unless you set `images = "kitty"`;
+- with `pixel_size` set to 1 or more;
 - in pipes and files, with `NO_COLOR` or `--no-color`, and with `color = "256"`.
 
 `animated-fetch --doctor` says which one you get and why. Scenes and GIFs start at 4 pixels per column and drop to 3 or 2

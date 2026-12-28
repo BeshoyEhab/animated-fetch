@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from ..config import check_pixel_size
 from ..providers.base import ProviderChain
 from .base import Panel
 
 
-def build_panel(spec: dict, info: ProviderChain, color: str = "auto") -> Panel:
+def build_panel(spec: dict, info: ProviderChain, color: str = "auto", pixel_size: int = 0) -> Panel:
     spec = dict(spec)
     kind = spec.pop("type", "scene")
+    if kind in ("scene", "media"):
+        spec["pixel_size"] = check_pixel_size(spec.get("pixel_size", pixel_size))
     try:
         if kind == "scene":
             from .scene import ScenePanel

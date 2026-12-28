@@ -23,6 +23,7 @@ fps = 10
 gap = 3
 color = "auto"
 images = "auto"      # sharp images in Kitty; "off" for blocks
+pixel_size = 0       # 1, 2, 3...: draw the art in blocks of this size, never as an image
 
 [info]
 providers = ["fastfetch", "neofetch", "builtin"]
@@ -70,6 +71,12 @@ def greet_seconds(value: str) -> float:
     if not math.isfinite(seconds) or seconds <= 0:
         raise argparse.ArgumentTypeError(f"expected a number of seconds above 0, got {value!r}")
     return seconds
+
+
+def pixel_size(value: str) -> int:
+    if not value.isdecimal():
+        raise argparse.ArgumentTypeError(f"expected a whole number, 0 or more, got {value!r}")
+    return int(value)
 
 
 def on_terminal() -> bool:
@@ -127,6 +134,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--color", choices=["auto", "truecolor", "256"])
     ap.add_argument("--images", choices=["auto", "kitty", "off"],
                     help="draw real images: auto (in Kitty), kitty (always), off (colored blocks)")
+    ap.add_argument("--pixel-size", type=pixel_size, metavar="N",
+                    help="draw the art in blocks N columns wide, never as an image (0 = off)")
     ap.add_argument("--no-color", action="store_true", help="strip all colors from the output")
     ap.add_argument("--max-scale", type=float, metavar="X", help="cap the art zoom (0 = unlimited)")
     ap.add_argument("--no-eggs", action="store_true", help="never swap in easter-egg scenes on huge terminals")
@@ -177,6 +186,9 @@ def doctor(args: argparse.Namespace) -> int:
         print(f"./{LOCAL_PATH}: ignored (load it with --config {LOCAL_PATH})")
     used, reason = decide(args.images or cfg.images, args.color or cfg.color,
                           bool(args.no_color or os.environ.get("NO_COLOR")), os.environ)
+    size = cfg.pixel_size if args.pixel_size is None else args.pixel_size
+    if used and size:
+        used, reason = False, f"pixel size is {size}"
     print(f"images: {'on' if used else 'off'} ({reason})")
     for tool in ("fastfetch", "neofetch", "ffmpeg", "ffprobe"):
         found = shutil.which(tool)
@@ -290,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
         from .graphics import decide
         from .panels.factory import build_panel
         cfg = from_dict(load_file(args.config))
-        for key in ("fps", "gap", "color", "images"):
+        for key in ("fps", "gap", "color", "images", "pixel_size"):
             if getattr(args, key) is not None:
                 setattr(cfg, key, getattr(args, key))
         cfg.debug, cfg.once = args.debug, args.once
@@ -316,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"unknown panel {panel_name!r}; configured: {configured}")
             cfg.panels[panel_name].update(overrides)
         chain = build_chain(cfg, args.info)
-        panels = {name: build_panel(spec, chain, cfg.color) for name, spec in cfg.panels.items()}
+        panels = {name: build_panel(spec, chain, cfg.color, cfg.pixel_size) for name, spec in cfg.panels.items()}
         no_color = bool(args.no_color or os.environ.get("NO_COLOR"))
         app_cls: Any = globals().get("App")
         if app_cls is None:

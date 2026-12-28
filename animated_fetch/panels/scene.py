@@ -6,7 +6,7 @@ import random
 from dataclasses import dataclass
 from typing import Any
 
-from ..canvas import Bitmap, Canvas, render_halfblocks
+from ..canvas import Bitmap, Canvas, enlarge, fit_pixel_size, render_halfblocks
 from ..color import detect_mode, lerp, scale
 from ..frame import Frame, Size, blank_frame
 from ..graphics import DIACRITICS, Graphics, Image, ImageSlot, pack_rgba
@@ -39,7 +39,7 @@ DEFAULT_EGGS = (EggRule(160, 64, "water-tank", 0.15, art="mug"),)
 class ScenePanel:
     def __init__(self, scene: str = "mug", eggs: bool | list[EggRule] = True, force_egg: str | None = None,
                  max_scale: float | str | None = "auto", color: str = "auto", seed: int | None = None,
-                 logo: Any = _UNSET, **opts) -> None:
+                 logo: Any = _UNSET, pixel_size: int = 0, **opts) -> None:
         self.name = scene
         self.opts = opts
         self._base_name = scene
@@ -49,6 +49,7 @@ class ScenePanel:
         self._watermark: Bitmap | None = None
         self.max_scale = max_scale
         self.mode = detect_mode(color)
+        self.pixel_size = pixel_size        # 0: images where possible, otherwise blocks of this size
         self.rules = [] if eggs is False else list(DEFAULT_EGGS if eggs is True else eggs)
         self.force_egg = force_egg
         self.seed = seed
@@ -67,6 +68,7 @@ class ScenePanel:
         self._clock_start: float | None = 0.0
         self.focus_row = 0
         self._cap_rows = 0
+        self._pixel = 1                 # columns per art pixel
         self._cells = (0, 0)            # size on screen: columns, half rows
         self._slot = ImageSlot()
 
@@ -141,7 +143,8 @@ class ScenePanel:
             self._activate(wanted)
 
     # ---- geometry ----
-    def _fit(self, avail: Size) -> tuple[float, int, int] | None:
+    def _fit(self, avail: Size) -> tuple[int, int, int] | None:
+        """Columns per art pixel, and the art's size in art pixels."""
         sc = self.scene
         s = min(avail.columns / sc.width, avail.rows * 2 / sc.height)
         cap = self.max_scale
@@ -149,17 +152,20 @@ class ScenePanel:
             cap = 1.1 * max(1.0, (self._cap_rows / 36) ** 2)
         if cap:
             s = min(s, float(cap))
-        if s > 1 and getattr(sc, "whole_zoom", False):
-            s = float(int(s))
+        n = fit_pixel_size(self.pixel_size, avail.columns, avail.rows)
+        if s > n and getattr(sc, "whole_zoom", False):
+            s = float(int(s / n) * n)
         if s < sc.min_scale:
             return None
-        return s, max(1, min(avail.columns, int(sc.width * s))), max(2, min(avail.rows * 2, int(sc.height * s)) // 2 * 2)
+        if n > 1:       # 1e-9: fitting the size this returned must return it again
+            return n, max(1, int(sc.width * s / n + 1e-9)), max(2, int(sc.height * s / n + 1e-9))
+        return n, max(1, min(avail.columns, int(sc.width * s))), max(2, min(avail.rows * 2, int(sc.height * s)) // 2 * 2)
 
     def preferred_size(self, available: Size) -> Size:
         self._cap_rows = available.rows
         self._select(available)
         fit = self._fit(available)
-        return Size(0, 0) if fit is None else Size(fit[1], fit[2] // 2)
+        return Size(0, 0) if fit is None else Size(fit[1] * fit[0], (fit[2] * fit[0] + 1) // 2)
 
     def next_scene(self) -> str:
         """Switch to the next registered scene (used by the interactive ``n`` key)."""
@@ -280,13 +286,17 @@ class ScenePanel:
 
     def build_canvas(self, size: Size, elapsed: float, graphics: Graphics | None = None,
                      blend: bool = True) -> Canvas | None:
-        """Draw the current frame: one pixel per column, or more when *graphics* is given."""
+        """Draw the current frame: one pixel per column, or more when *graphics* is given.
+
+        With a pixel size, the canvas has one pixel per square; `render` enlarges it.
+        """
         self._select(size)
         fit = self._fit(size)
         if fit is None:
             return None
-        _, pw, ph = fit
-        self._cells = (pw, ph)
+        n, pw, ph = fit
+        self._pixel = n
+        self._cells = (pw * n, ph * n)
         if graphics is not None:
             pw, ph = graphics.pixels(pw, ph // 2)
         dims = (pw, ph)
@@ -328,7 +338,7 @@ class ScenePanel:
         return cv
 
     def render(self, size: Size, ctx: RenderContext) -> Frame:
-        graphics = getattr(ctx, "graphics", None) if size.rows <= len(DIACRITICS) else None
+        graphics = getattr(ctx, "graphics", None) if size.rows <= len(DIACRITICS) and not self.pixel_size else None
         # sharp frames are costly, and at the simulation rate there is nothing to blend between steps
         blend = graphics is None or ctx.fps > scene_sim_hz(self.scene)
         cv = self.build_canvas(size, ctx.elapsed, graphics, blend)
@@ -337,7 +347,7 @@ class ScenePanel:
         width = self._cells[0]
         images: tuple[Image, ...] = ()
         if graphics is None:
-            lines = render_halfblocks(cv.rows, self.mode)
+            lines = render_halfblocks(enlarge(cv.rows, self._pixel), self.mode)
         else:
             image = self._slot.image(width, self._cells[1] // 2, cv.width, cv.height, pack_rgba(cv.rows))
             lines, images = image.lines(), (image,)

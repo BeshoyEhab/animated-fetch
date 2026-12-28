@@ -3,7 +3,7 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-28
 
 ### Added
 - `--pixel-size N` and the `pixel_size` setting draw scenes, pictures, GIFs and video in even blocks N columns wide, for a pixel art look in any terminal.

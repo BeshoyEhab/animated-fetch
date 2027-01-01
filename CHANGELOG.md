@@ -3,7 +3,7 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
-## [Unreleased]
+## [0.5.0] - 2027-01-01
 
 ### Added
 - `animated_fetch.preview` saves animated `.webp` and `.png` files, which keep the transparency of the steam. Transparent GIFs get a fine dot pattern instead.

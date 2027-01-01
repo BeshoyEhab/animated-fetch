@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..canvas import Bitmap, Canvas, enlarge, fit_pixel_size, render_halfblocks
-from ..color import detect_mode, lerp, scale
+from ..color import detect_mode, lerp, mix, scale, see_through
 from ..frame import Frame, Size, blank_frame
 from ..graphics import DIACRITICS, Graphics, Image, ImageSlot, pack_rgba
 from ..logos import resolve_logo
@@ -267,7 +267,8 @@ class ScenePanel:
         """Interpolate pixel colours between two simulation states.
 
         `None` is the terminal background rather than a colour, so a pixel that
-        exists in only one state switches at the halfway point.
+        exists in only one state switches at the halfway point. See-through
+        pixels fade in and out instead.
         """
         out: list[list] = []
         for pa, pb in zip(prev, cur, strict=True):
@@ -275,6 +276,8 @@ class ScenePanel:
             for a, b in zip(pa, pb, strict=True):
                 if a == b:
                     row.append(a)
+                elif see_through(a) or see_through(b):
+                    row.append(mix(a, b, alpha))
                 elif a is None:
                     row.append(b if alpha >= 0.5 else None)
                 elif b is None:

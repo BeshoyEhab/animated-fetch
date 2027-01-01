@@ -150,7 +150,7 @@ def test_doctor_reports_it(monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("STY", raising=False)
     monkeypatch.delenv("NO_COLOR", raising=False)
     config = tmp_path / "c.toml"
-    config.write_text("pixel_size = 2\n")
+    config.write_text('images = "auto"\npixel_size = 2\n')
     assert cli.main(["--doctor", "--config", str(config)]) == 0
     assert "images: off (pixel size is 2)" in capsys.readouterr().out
     assert cli.main(["--doctor", "--config", str(config), "--pixel-size", "0"]) == 0

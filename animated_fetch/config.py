@@ -19,7 +19,7 @@ class AppConfig:
     fps: int = 10
     gap: int = 3
     color: str = "auto"
-    images: str = "auto"
+    images: str = "off"
     pixel_size: int = 0     # 0: as sharp as the terminal allows
     debug: bool = False
     once: bool = False

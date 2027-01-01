@@ -368,14 +368,14 @@ def test_crossfades_do_not_lower_the_detail(two_scenes):
 def test_images_setting_and_option(monkeypatch, capsys, tmp_path):
     from animated_fetch import cli
     from animated_fetch.config import from_dict
-    assert from_dict({}).images == "auto" and from_dict({"images": "off"}).images == "off"
+    assert from_dict({}).images == "off" and from_dict({"images": "auto"}).images == "auto"
     with pytest.raises(ValueError, match="images must be one of"):
         from_dict({"images": True})
     for name in ("TMUX", "STY", "NO_COLOR"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("TERM", "xterm-kitty")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    for argv, expected in (([], "images: on (Kitty detected)"), (["--images", "off"], "images: off (turned off)"),
-                           (["--no-color"], "images: off (colors are off)")):
+    for argv, expected in (([], "images: off (turned off"), (["--images", "auto"], "images: on (Kitty detected)"),
+                           (["--images", "auto", "--no-color"], "images: off (colors are off)")):
         assert cli.main(["--doctor", *argv]) == 0
         assert expected in capsys.readouterr().out

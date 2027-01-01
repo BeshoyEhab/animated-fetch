@@ -44,10 +44,10 @@ your shell. It prints nothing when there is no terminal, so `scp` and scripts ar
 ### Sharp images in Kitty
 
 In [Kitty](https://sw.kovidgoyal.net/kitty/) 0.28 or newer, scenes, pictures, GIFs and video are drawn as real images
-instead of colored blocks. It turns on by itself. Other terminals, tmux and pipes keep the blocks.
+instead of colored text blocks, if you ask for it. Text is the default everywhere, and tmux and pipes always use it.
 
 ```bash
-animated-fetch --images off      # always use blocks
+animated-fetch --images auto     # or images = "auto" in the config: real images in Kitty, text elsewhere
 animated-fetch --images kitty    # try images in another terminal that supports Kitty's Unicode placeholders
 ```
 
@@ -73,6 +73,7 @@ animated-fetch --new-config                             # write a starter config
 animated-fetch --completions bash                       # completion script: bash | zsh | fish
 animated-fetch --man                                    # print the man page (roff)
 animated-fetch --art mug -o logo=none -o steam=false    # bare mug
+animated-fetch --art mug -o steam=true                  # solid gray steam
 animated-fetch --art mug -o logo=rust                   # any registered logo
 animated-fetch --art ~/loop.gif                         # any GIF / PNG / JPG
 animated-fetch --art ~/clip.mp4                         # video (ffmpeg)
@@ -100,6 +101,20 @@ A real camera sees only one of two things:
 * **Angled**: the in-between: elliptical rim, coffee visible with soft rocking ripples and moving highlights, steam rising.
 
 `-o view=side|angled|top` chooses. (The old hand-drawn sprite showed a dark band at the rim, which mixed both views; it is still available as `--art mug-classic`.)
+
+### See-through steam
+
+The steam is white with four levels of transparency, so your background shows through:
+
+* **Text:** terminal cells cannot be see-through, so it uses the shade characters `░▒▓█`.
+* **Images in Kitty:** real transparency.
+* **Saved files:** `.webp` and `.png` keep real transparency. GIF has none, so it gets a fine dot pattern.
+
+```bash
+python -m animated_fetch.preview mug -o mug.webp --loop --bg transparent
+```
+
+White steam is hard to see on a white background. `-o steam=true` (or `steam = true` in the config) makes it solid gray.
 
 ## Logo or no logo
 

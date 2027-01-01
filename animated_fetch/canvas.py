@@ -12,7 +12,7 @@ import math
 from collections.abc import Callable
 from typing import cast
 
-from .color import RGB, lerp, nearest, sgr_update
+from .color import RGB, RGBA, Pixel, lerp, nearest, over, sgr_update
 
 ERASE = object()  # fill value that clears pixels instead of painting them
 Fill = RGB | Callable[[float, float], object] | object
@@ -36,7 +36,7 @@ class Bitmap:
         """Rasterize a vector drawing. The drawing uses a 0..100 coordinate box."""
         cv = Canvas(size, size, 100, 100)
         draw(cv)
-        return cls(cv.rows)
+        return cls(cast(list[list[RGB | None]], cv.rows))
 
 
 class Canvas:
@@ -47,7 +47,7 @@ class Canvas:
         self.sx = self.width / world_w
         self.sy = self.height / world_h
         self.bg = bg  # only used as the base when blending onto empty pixels
-        self.rows: list[list[RGB | None]] = [[None] * self.width for _ in range(self.height)]
+        self.rows: list[list[Pixel | None]] = [[None] * self.width for _ in range(self.height)]
 
     @property
     def scale(self) -> float:
@@ -79,8 +79,16 @@ class Canvas:
     def blend(self, i: int, j: int, color: RGB, alpha: float) -> None:
         if not (0 <= i < self.width and 0 <= j < self.height) or alpha <= 0.02:
             return
-        base = self.rows[j][i] or self.bg
-        self.rows[j][i] = lerp(base, color, alpha)
+        base = self.rows[j][i]
+        if base is not None and len(base) == 4:
+            self.rows[j][i] = over(base, color, round(alpha * 255))
+        else:
+            self.rows[j][i] = lerp(cast(RGB, base or self.bg), color, alpha)
+
+    def veil(self, i: int, j: int, color: RGB, alpha: int) -> None:
+        """Like blend, but empty pixels stay see-through. Alpha is 0 to 255."""
+        if 0 <= i < self.width and 0 <= j < self.height and alpha > 5:
+            self.rows[j][i] = over(self.rows[j][i], color, min(255, alpha))
 
     # ---- primitives (world coordinates) ----
     def rect(self, x: float, y: float, w: float, h: float, fill: Fill) -> None:
@@ -133,8 +141,12 @@ class Canvas:
                              cy + r * math.sin(a0 + (a1 - a0) * k / n)) for k in range(n + 1)]
         self.poly(pts, fill)
 
-    def glow(self, cx: float, cy: float, rx: float, ry: float, color: RGB, alpha: float) -> None:
-        """Soft translucent blob (used for steam over surfaces)."""
+    def glow(self, cx: float, cy: float, rx: float, ry: float, color: RGB, alpha: float,
+             see_through: bool = False) -> None:
+        """Soft translucent blob (used for steam over surfaces).
+
+        Over empty pixels it is mixed with a dark background, or kept see-through if asked.
+        """
         CX, CY, RX, RY = cx * self.sx, cy * self.sy, rx * self.sx, ry * self.sy
         if RX <= 0 or RY <= 0:
             return
@@ -142,7 +154,9 @@ class Canvas:
             dy = (j + 0.5 - CY) / RY
             for i in range(max(0, math.floor(CX - RX)), min(self.width - 1, math.ceil(CX + RX)) + 1):
                 q = ((i + 0.5 - CX) / RX) ** 2 + dy * dy
-                if q < 1:
+                if q < 1 and see_through:
+                    self.veil(i, j, color, round(255 * alpha * (1 - q)))
+                elif q < 1:
                     self.blend(i, j, color, alpha * (1 - q))
 
     def bitmap(self, bmp: Bitmap, x: float, y: float, w: float, h: float,
@@ -184,13 +198,36 @@ def blit(rows: list[list[RGB | None]], bmp: Bitmap, x: float, y: float, w: float
                 rows[j][i] = lerp(rows[j][i] or bg, c, alpha)
 
 
+# A terminal cell cannot be see-through, but these leave part of the terminal's background visible.
+SHADES = ((48, " "), (100, "░"), (158, "▒"), (212, "▓"), (256, "█"))
+
+
+def _shade(t: Pixel | None, b: Pixel | None) -> tuple[Pixel | None, Pixel | None, str | None]:
+    """Draw a cell with see-through pixels: as a shade character, or as plain pixels beside a solid one."""
+    soft_t, soft_b = t is not None and len(t) == 4, b is not None and len(b) == 4
+    if (t is None or soft_t) and (b is None or soft_b):
+        alphas = [cast(RGBA, c)[3] if c else 0 for c in (t, b)]
+        alpha = sum(alphas) / 2
+        color = cast(RGBA, t if alphas[0] >= alphas[1] else b)[:3]
+        char = next(ch for limit, ch in SHADES if alpha < limit)
+        return (None, None, " ") if char == " " else (color, None, char)
+    plain = [cast(RGBA, c)[:3] if soft and cast(RGBA, c)[3] >= 128 else None if soft else c
+             for c, soft in ((t, soft_t), (b, soft_b))]
+    return plain[0], plain[1], None
+
+
 def _halfblock_row(pairs, quant, mode: str) -> str:
     line: list[str] = []
     prev_fg: RGB | None = None
     prev_bg: RGB | None = None
     for t, b in pairs:
+        shade = None
+        if (t is not None and len(t) == 4) or (b is not None and len(b) == 4):
+            t, b, shade = _shade(t, b)
         t, b = quant(t), quant(b)
-        if t is None and b is None:
+        if shade:
+            fg, bg, ch = t, None, shade
+        elif t is None and b is None:
             fg, bg, ch = None, None, " "
         elif t == b:
             fg, bg, ch = t, None, "█"
@@ -207,7 +244,7 @@ def _halfblock_row(pairs, quant, mode: str) -> str:
     return "".join(line) + "\x1b[0m"
 
 
-def enlarge(rows: list[list[RGB | None]], n: int) -> list[list[RGB | None]]:
+def enlarge(rows: list[list[Pixel | None]], n: int) -> list[list[Pixel | None]]:
     """Turn every pixel into an n x n square."""
     if n == 1:
         return rows
@@ -219,7 +256,7 @@ def fit_pixel_size(wanted: int, columns: int, rows: int) -> int:
     return max(1, min(wanted, columns, rows))
 
 
-def render_halfblocks(rows: list[list[RGB | None]], mode: str = "truecolor") -> list[str]:
+def render_halfblocks(rows: list[list[Pixel | None]], mode: str = "truecolor") -> list[str]:
     """Pixel rows -> text lines. Each text row packs two pixel rows into '▀▄█'."""
     quant = (lambda c: c) if mode == "truecolor" else (lambda c: None if c is None else _q(c))
     out: list[str] = []
@@ -258,13 +295,18 @@ def render_halfblocks_rgb(buf: bytes | bytearray | memoryview, width: int, heigh
 
 
 def render_halfblocks_rgba(buf: bytes | bytearray | memoryview, width: int, height: int,
-                           mode: str = "truecolor", alpha_threshold: int = 128) -> list[str]:
-    """Fast path for packed rgba32 frames; pixels below alpha_threshold are transparent."""
+                           mode: str = "truecolor", alpha_threshold: int = 128, shades: bool = False) -> list[str]:
+    """Fast path for packed rgba32 frames; pixels below alpha_threshold are transparent.
+
+    With *shades*, see-through pixels become shade characters instead.
+    """
     quant = (lambda c: c) if mode == "truecolor" else (lambda c: None if c is None else _q(c))
     out: list[str] = []
     stride = width * 4
 
-    def colour(off: int) -> RGB | None:
+    def colour(off: int) -> Pixel | None:
+        if shades and 0 < buf[off + 3] < 255:
+            return (buf[off], buf[off + 1], buf[off + 2], buf[off + 3])
         if buf[off + 3] < alpha_threshold:
             return None
         return (buf[off], buf[off + 1], buf[off + 2])

@@ -1,6 +1,13 @@
+import os
+import tempfile
+
 import pytest
 
-from animated_fetch import scene as scene_mod
+# the tests must not see your own scenes and drawings
+_NO_SCENES = tempfile.TemporaryDirectory(prefix="animated-fetch-tests-")
+os.environ["ANIMATED_FETCH_SCENES"] = _NO_SCENES.name
+
+from animated_fetch import scene as scene_mod  # noqa: E402
 
 
 @pytest.fixture

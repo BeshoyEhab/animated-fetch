@@ -89,9 +89,9 @@ def test_cli_rejects_bad_arguments(tmp_path, extra):
     assert exc.value.code == 2 and not out.exists()
 
 
-def test_cli_rejects_loop_for_png(tmp_path):
+def test_cli_rejects_loop_for_still_formats(tmp_path):
     with pytest.raises(SystemExit) as exc:
-        preview.main(["mug", "-o", str(tmp_path / "m.png"), "--loop"])
+        preview.main(["mug", "-o", str(tmp_path / "m.jpg"), "--loop"])
     assert exc.value.code == 2
 
 

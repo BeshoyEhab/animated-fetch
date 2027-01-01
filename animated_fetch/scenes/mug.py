@@ -73,14 +73,17 @@ class MugScene(Scene):
     options: ClassVar[dict[str, str]] = {
         "view": "side | angled | top",
         "logo": "logo name or none (default: python)",
-        "steam": "true | false (default: true)",
+        "steam": "alpha: see-through | true: solid gray | false (default: alpha)",
     }
 
     def __init__(self, view: str = "side", logo: str | Bitmap | None = "python",
-                 steam: bool = True, seed: int | None = None) -> None:
+                 steam: bool | str = "alpha", seed: int | None = None) -> None:
         if view not in VIEWS:
             raise ValueError(f"view must be one of {VIEWS}")
+        if isinstance(steam, str) and steam != "alpha":
+            raise ValueError("steam must be true, false or alpha")
         self.view = view
+        self.see_through = steam == "alpha"
         self.steam_on = bool(steam)
         logo = resolve_logo(logo)
         self.logo = logo
@@ -155,7 +158,7 @@ class MugScene(Scene):
         y0 = self.rim_y
         steam_base = y0 - ry - 0.6
         if self.sim and self.steam_on and self.view == "side":
-            self.sim.splat(cv, steam_base)
+            self.sim.splat(cv, steam_base, see_through=self.see_through)
         # saucer
         cv.ellipse(cx, 34.3, 11.9, 1.6, (88, 88, 88))
         cv.ellipse(cx, 33.7, 11.9, 1.5, (138, 138, 138))
@@ -195,7 +198,7 @@ class MugScene(Scene):
                       post=lambda c, wx, wy: lerp(c, WHITE, 0.65 * self._gloss(wx, wy, pos, y0)))
             self._sparkle(cv, pos, cx - size / 2 + 0.2 * size, ly + 0.2 * size, y0)
         if self.sim and self.steam_on and self.view == "angled":
-            self.sim.splat(cv, steam_base + ry)
+            self.sim.splat(cv, steam_base + ry, see_through=self.see_through)
 
     def _sparkle(self, cv: Canvas, pos, ax: float, ay: float, y0: float) -> None:
         if pos is None:
@@ -265,7 +268,8 @@ class MugScene(Scene):
         for p in self.puffs:                          # steam drifting up toward the camera
             life = p["age"] / p["life"]
             r = 1.5 + 5.5 * life
-            cv.glow(p["x"], p["y"], r, r, (236, 236, 236), 0.2 * math.sin(math.pi * life))
+            cv.glow(p["x"], p["y"], r, r, (236, 236, 236), 0.2 * math.sin(math.pi * life),
+                    see_through=self.see_through)
 
 
 register_scene("mug", MugScene)

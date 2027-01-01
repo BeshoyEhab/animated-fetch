@@ -6,6 +6,8 @@ import os
 from functools import lru_cache
 
 RGB = tuple[int, int, int]
+RGBA = tuple[int, int, int, int]      # a see-through pixel; alpha 1 to 254
+Pixel = RGB | RGBA
 LV = (0, 95, 135, 175, 215, 255)
 
 
@@ -27,6 +29,29 @@ def lerp(a: RGB, b: RGB, k: float) -> RGB:
     return (round(a[0] + (b[0] - a[0]) * k),
             round(a[1] + (b[1] - a[1]) * k),
             round(a[2] + (b[2] - a[2]) * k))
+
+
+def see_through(color: Pixel | None) -> bool:
+    return color is not None and len(color) == 4
+
+
+def mix(a: Pixel | None, b: Pixel | None, k: float) -> Pixel | None:
+    """Like lerp, for pixels that can be see-through or empty (None)."""
+    wa = (0 if a is None else a[3] if len(a) == 4 else 255) * (1 - k)
+    wb = (0 if b is None else b[3] if len(b) == 4 else 255) * k
+    alpha = round(wa + wb)
+    if alpha <= 0:
+        return None
+    rgb = lerp((a or b)[:3], (b or a)[:3], wb / (wa + wb))    # type: ignore[index]
+    return rgb if alpha >= 255 else (*rgb, alpha)
+
+
+def over(base: Pixel | None, color: RGB, alpha: int) -> Pixel:
+    """Lay a see-through color (alpha 1 to 255) on a pixel, keeping what is still see-through."""
+    below = 0 if base is None else base[3] if len(base) == 4 else 255
+    total = alpha + below * (255 - alpha) / 255
+    rgb = color if base is None else lerp(base[:3], color, alpha / total)
+    return rgb if total >= 254.5 else (*rgb, round(total))
 
 
 def scale(c: RGB, k: float) -> RGB:

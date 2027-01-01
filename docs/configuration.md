@@ -21,7 +21,7 @@ A `neural.toml` in the current folder is **not** loaded by itself, because a con
 | `fps` | `10` | Frames per second. Higher is smoother and uses more CPU. |
 | `gap` | `3` | Empty columns (or rows) between panels. |
 | `color` | `"auto"` | `"auto"`, `"truecolor"` or `"256"`. Auto uses truecolor when `$COLORTERM` says so. |
-| `images` | `"auto"` | `"auto"` draws real images in Kitty, `"kitty"` always, `"off"` never. `--images` does the same. |
+| `images` | `"off"` | `"off"` draws everything as text, `"auto"` uses real images in Kitty, `"kitty"` always. `--images` does the same. |
 | `pixel_size` | `0` | `1` or more draws scenes, pictures, GIFs and video in blocks this many columns wide, never as images. `--pixel-size` does the same; a scene or media panel can have its own `pixel_size`. |
 | `debug` | `false` | Accepted in the file; use the `--debug` option to print provider warnings. |
 
@@ -52,7 +52,7 @@ If you write any `[panels.*]` table, the default panels are replaced, so define 
 | `seed` | none | A number that makes the random parts repeatable. |
 | `pixel_size` | the top-level one | Block size for this panel only; `0` allows images again. |
 
-Scenes add their own options, such as `view` and `steam` for the mug or `rocks` for Asteroids. `--list` shows them.
+Scenes add their own options, such as `view` and `steam` (`"alpha"` for see-through, the default; `true` for solid gray; `false` for none) for the mug or `rocks` for Asteroids. `--list` shows them.
 
 ### `type = "media"`
 
@@ -174,7 +174,8 @@ your own scenes. It holds only pictures and never runs code. Use `scene = "NAME"
 
 ## Sharp images
 
-In Kitty 0.28 or newer, scenes, pictures, GIFs and video are real images. Colored blocks are used instead:
+Everything is drawn as text unless you set `images = "auto"`. Then, in Kitty 0.28 or newer, scenes, pictures, GIFs and
+video are real images. Text is still used:
 
 - in other terminals, unless you set `images = "kitty"` (they need Kitty's Unicode placeholders; not tested yet);
 - inside tmux or screen, unless you set `images = "kitty"`;
@@ -190,7 +191,7 @@ when frames take too long; resizing or switching scenes starts again at 4. Scree
 |---|---|
 | Typed letters disappear, or `.ansi` files appear | Use `--greet` in your shell startup file. Plain `animated-fetch` uses `s`, `n`, `p`, `h` and space as shortcuts. |
 | The art is missing | The window is too small for it. Make it wider or taller. |
-| Strange symbols instead of the art | The terminal cannot show Kitty images; use `--images off`. |
+| Strange symbols instead of the art | The terminal cannot show Kitty images; remove `images = "kitty"`. |
 | It uses too much CPU | Use `--images off`, a lower `--fps`, or a smaller `max_scale`. |
 | Colors look rough | Your terminal may not set `COLORTERM`; try `--color truecolor`. |
 | Wrong info text | `--debug` prints why a provider was skipped. |

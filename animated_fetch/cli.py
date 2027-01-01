@@ -22,7 +22,7 @@ CONFIG_TEMPLATE = """# animated-fetch configuration
 fps = 10
 gap = 3
 color = "auto"
-images = "auto"      # sharp images in Kitty; "off" for blocks
+images = "off"       # text only; "auto" for sharp images in Kitty
 pixel_size = 0       # 1, 2, 3...: draw the art in blocks of this size, never as an image
 
 [info]
@@ -133,7 +133,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--gap", type=int)
     ap.add_argument("--color", choices=["auto", "truecolor", "256"])
     ap.add_argument("--images", choices=["auto", "kitty", "off"],
-                    help="draw real images: auto (in Kitty), kitty (always), off (colored blocks)")
+                    help="off: text only (default), auto: real images in Kitty, kitty: always real images")
     ap.add_argument("--pixel-size", type=pixel_size, metavar="N",
                     help="draw the art in blocks N columns wide, never as an image (0 = off)")
     ap.add_argument("--no-color", action="store_true", help="strip all colors from the output")

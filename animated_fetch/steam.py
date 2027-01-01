@@ -14,6 +14,8 @@ from functools import lru_cache
 
 from .canvas import Canvas
 
+WHITE = (255, 255, 255)
+ALPHAS = (71, 128, 184, 235)        # the same four steps, as see-through white
 GRAYS = ((58, 58, 58), (108, 108, 108), (168, 168, 168), (218, 218, 218))
 
 
@@ -70,8 +72,11 @@ class SteamSim:
             p["temp"] *= p["cool"]
         self.parts[:] = [p for p in self.parts if p["h"] < self.height - 0.3 and p["temp"] > 0.18]
 
-    def splat(self, cv: Canvas, base_y: float, gain: float = 0.4) -> None:
-        """Draw the plume. `base_y` is the world y of the source; the plume rises above it."""
+    def splat(self, cv: Canvas, base_y: float, gain: float = 0.4, see_through: bool = False) -> None:
+        """Draw the plume. `base_y` is the world y of the source; the plume rises above it.
+
+        It is solid gray, or see-through white if asked.
+        """
         s = cv.scale
         r = max(0.8, 0.95 * s)
         kernel = _kernel(r)
@@ -94,4 +99,8 @@ class SteamSim:
             h = base_y - (j + 0.5) / cv.sy                       # height above the source
             v *= 0.35 + 0.65 * math.sin(math.pi * min(max(h + 1.5, 0), span) / span)
             if v > 0.28:
-                cv.rows[j][i] = GRAYS[0 if v < 0.5 else 1 if v < 0.8 else 2 if v < 1.15 else 3]
+                level = 0 if v < 0.5 else 1 if v < 0.8 else 2 if v < 1.15 else 3
+                if see_through:
+                    cv.veil(i, j, WHITE, ALPHAS[level])
+                else:
+                    cv.rows[j][i] = GRAYS[level]

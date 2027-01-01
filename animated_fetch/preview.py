@@ -4,6 +4,7 @@
     python -m animated_fetch.preview water-tank -o tank.gif --frames 60
     python -m animated_fetch.preview mug -o top.png -O view=top
     python -m animated_fetch.preview mug -o loop.gif --loop --bg transparent
+    python -m animated_fetch.preview mug -o loop.webp --loop --bg transparent
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from .canvas import Canvas
+from .color import over
 from .frame import Size
 from .panels.scene import ScenePanel
 from .scene import Scene, scene_sim_hz
@@ -39,10 +41,10 @@ def _image(cv: Canvas, zoom: int, bg: tuple[int, int, int] | None):
     from PIL import Image
     if bg is None:
         img = Image.new("RGBA", (cv.width, cv.height))
-        img.putdata([(*c, 255) if c else (0, 0, 0, 0) for row in cv.rows for c in row])
+        img.putdata([c if c and len(c) == 4 else (*c, 255) if c else (0, 0, 0, 0) for row in cv.rows for c in row])
     else:
         img = Image.new("RGB", (cv.width, cv.height), bg)
-        img.putdata([c or bg for row in cv.rows for c in row])
+        img.putdata([over(bg, c[:3], c[3]) if c and len(c) == 4 else c or bg for row in cv.rows for c in row])
     return img.resize((cv.width * zoom, cv.height * zoom), Image.Resampling.NEAREST)
 
 
@@ -127,7 +129,8 @@ def _same(a: Canvas, b: Canvas) -> bool:
     """Equal up to colour differences too small to see."""
     for ra, rb in zip(a.rows, b.rows, strict=True):
         for p, q in zip(ra, rb, strict=True):
-            if p != q and (p is None or q is None or max(abs(x - y) for x, y in zip(p, q, strict=True)) > 4):
+            if p != q and (p is None or q is None or len(p) != len(q)
+                           or max(abs(x - y) for x, y in zip(p, q, strict=True)) > 4):
                 return False
     return True
 
@@ -167,7 +170,36 @@ def _background(value: str) -> tuple[int, int, int] | None:
     return r, g, b
 
 
-def _save_gif(path: str, imgs: list, duration: int, bg: tuple[int, int, int] | None) -> None:
+ANIMATED = (".gif", ".webp", ".png", ".apng")
+_BAYER = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+
+def _stipple(img):
+    """GIF pixels are either solid or empty, so draw see-through ones as a fine pattern of both."""
+    from PIL import Image, ImageChops
+    alpha = img.getchannel("A")
+    if not any(alpha.histogram()[1:255]):
+        return img
+    tile = Image.new("L", (4, 4))
+    tile.putdata([(2 * n + 1) * 8 for n in _BAYER])
+    pattern = Image.new("L", img.size)
+    for y in range(0, img.height, 4):
+        for x in range(0, img.width, 4):
+            pattern.paste(tile, (x, y))
+    img.putalpha(ImageChops.subtract(alpha, pattern).point(lambda v: 255 if v else 0))
+    return img
+
+
+def _save_animation(path: str, imgs: list, duration: int, bg: tuple[int, int, int] | None) -> None:
+    kind = path.lower().rpartition(".")[2]
+    if kind == "webp":      # lossless keeps the pixels sharp; exact=False lets empty ones compress
+        imgs[0].save(path, save_all=True, append_images=imgs[1:], duration=duration, loop=0, lossless=True)
+        return
+    if kind in ("png", "apng"):
+        imgs[0].save(path, format="PNG", save_all=True, append_images=imgs[1:], duration=duration, loop=0)
+        return
+    if bg is None:
+        imgs = [_stipple(img) for img in imgs]
     extra = {"disposal": 2} if bg is None else {}     # clear each frame, or moving parts leave trails
     imgs[0].save(path, save_all=True, append_images=imgs[1:], duration=duration, loop=0, **extra)
 
@@ -188,7 +220,7 @@ def _write_loop(ap: argparse.ArgumentParser, args: argparse.Namespace, opts: dic
         imgs = loop_frames(panel, *size, length, seeds, args.zoom, args.bg)
     except ValueError as exc:
         ap.exit(1, f"error: {exc}\n")
-    _save_gif(args.out, imgs, round(1000 / scene_sim_hz(panel.scene)), args.bg)
+    _save_animation(args.out, imgs, round(1000 / scene_sim_hz(panel.scene)), args.bg)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -202,7 +234,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--tick", type=int, default=0, help="skip this many frames before saving a PNG")
     ap.add_argument("-O", "--opt", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--loop", type=int, nargs="?", const=-1, metavar="FRAMES",
-                    help=f"save a GIF that restarts without a jump (even number, default: about {DEFAULT_LOOP})")
+                    help=f"save an animation that restarts without a jump (even number, default: about {DEFAULT_LOOP})")
     ap.add_argument("--seeds", type=int, nargs=2, metavar=("N1", "N2"),
                     help="random seeds for the two halves of --loop (default: {} {})".format(*DEFAULT_SEEDS))
     ap.add_argument("--bg", type=_background, default=BACKGROUND, metavar="COLOR",
@@ -210,8 +242,8 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     opts = {k: coerce(v) for k, v in (o.split("=", 1) for o in args.opt)}
     if args.loop is not None:
-        if not args.out.lower().endswith(".gif"):
-            ap.error("--loop needs a .gif output")
+        if not args.out.lower().endswith(ANIMATED):
+            ap.error("--loop needs a .gif, .webp or .png output")
         if args.frames != 1:
             ap.error("use either --loop or --frames, not both")
         if args.loop != -1 and (args.loop < 2 or args.loop % 2):
@@ -226,7 +258,7 @@ def main(argv: list[str] | None = None) -> None:
         ap.error("--seeds only works with --loop")
     if args.out.lower().endswith(".gif") or args.frames > 1:
         imgs = list(frames(args.scene, args.cols, args.rows, args.frames, args.zoom, opts, args.bg))
-        _save_gif(args.out, imgs, 100, args.bg)
+        _save_animation(args.out, imgs, 100, args.bg)
     else:
         imgs = list(frames(args.scene, args.cols, args.rows, args.tick + 1, args.zoom, opts, args.bg))
         imgs[-1].save(args.out)

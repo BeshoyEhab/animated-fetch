@@ -3,6 +3,19 @@
 All notable changes to `animated-fetch` are documented here.
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and semantic versioning.
 
+## [Unreleased]
+
+### Added
+- `animated_fetch.preview` saves animated `.webp` and `.png` files, which keep the transparency of the steam. Transparent GIFs get a fine dot pattern instead.
+
+### Changed
+- The mug's steam is see-through by default: shade characters in text, real transparency in Kitty images. `-o steam=true` brings back solid gray.
+- Art is drawn as text by default, in Kitty too. Use `--images auto` or `images = "auto"` for real images there.
+- An unknown `steam` value is an error.
+
+### Fixed
+- The tests no longer read your own scenes and drawings.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

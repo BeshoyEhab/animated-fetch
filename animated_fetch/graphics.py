@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from .canvas import render_halfblocks_rgb, render_halfblocks_rgba
-from .color import RGB
+from .color import Pixel
 from .frame import clip_text
 
 MAX_DETAIL, MIN_DETAIL = 4, 2       # image pixels per terminal column
@@ -90,8 +90,9 @@ class Image:
 
     def blocks(self, mode: str = "truecolor") -> list[str]:
         """The same picture as half-block text, for files that must open in any terminal."""
-        render = render_halfblocks_rgb if self.channels == 3 else render_halfblocks_rgba
-        return render(self._block_pixels, self.columns, self.rows * 2, mode)
+        if self.channels == 3:
+            return render_halfblocks_rgb(self._block_pixels, self.columns, self.rows * 2, mode)
+        return render_halfblocks_rgba(self._block_pixels, self.columns, self.rows * 2, mode, shades=True)
 
 
 class ImageSlot:
@@ -113,7 +114,7 @@ class ImageSlot:
 def decide(setting: str, color: str, no_color: bool, env: Mapping[str, str]) -> tuple[bool, str]:
     """Should images be used, and why. Never asks the terminal: --greet must not read input."""
     if setting == "off":
-        return False, "turned off"
+        return False, "turned off; --images auto turns them on in Kitty"
     if no_color:
         return False, "colors are off"
     if color == "256":
@@ -152,15 +153,15 @@ def delete(image_id: int) -> str:
     return f"\x1b_Ga=d,d=I,i={image_id},q=2\x1b\\"
 
 
-def pack_rgba(rows: Sequence[Sequence[RGB | None]]) -> bytes:
+def pack_rgba(rows: Sequence[Sequence[Pixel | None]]) -> bytes:
     """Canvas rows -> RGBA bytes; None is transparent."""
-    seen: dict[RGB | None, bytes] = {None: b"\0\0\0\0"}
+    seen: dict[Pixel | None, bytes] = {None: b"\0\0\0\0"}
     out = []
     for row in rows:
         for color in row:
             packed = seen.get(color)
             if packed is None and color is not None:
-                packed = seen[color] = bytes((*color, 255))
+                packed = seen[color] = bytes(color if len(color) == 4 else (*color, 255))
             out.append(packed or b"")
     return b"".join(out)
 
